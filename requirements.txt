@@ -1,0 +1,7 @@
+numpy
+scipy
+scikit-learn
+lightgbm
+torch
+faiss-cpu
+requests
