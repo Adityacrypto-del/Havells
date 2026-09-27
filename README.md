@@ -16,6 +16,73 @@ asserts that the safety gate forces fallback regardless of what the ML models
 say. That assertion passing is the one invariant this whole design exists to
 protect.
 
+## Train on the official datasets
+
+Download and extract the official archives yourself; the datasets are large
+(UOEMD is about 1.3 GB, and the ESTOGU with-driver archive is about 13 GB).
+The loaders read the CSV recordings directly and do not copy or modify the
+source data.
+
+- [UOEMD-VAFCVS, Mendeley Data version 2](https://data.mendeley.com/datasets/msxs4vj48g/2): extract the archive under `data/uoemd/`.
+- [ESTOGU, Zenodo record 18222578](https://zenodo.org/records/18222578): extract either official dataset archive under `data/estogu/`. Choose the setup with `--setup`.
+
+On macOS, the publisher downloads can be fetched and extracted with:
+
+```sh
+mkdir -p data/uoemd data/estogu
+curl -L 'https://data.mendeley.com/public-api/zip/msxs4vj48g/download/2' -o /tmp/uoemd-v2.zip
+unzip -q /tmp/uoemd-v2.zip -d data/uoemd
+curl -L 'https://zenodo.org/records/18222578/files/Without_Driver_Dataset.zip?download=1' -o /tmp/estogu-without-driver.zip
+unzip -q /tmp/estogu-without-driver.zip -d data/estogu
+```
+
+The optional ESTOGU `With_Driver_Dataset.zip` is about 13 GB; fetch it from
+the same Zenodo record only when you need inverter-fed recordings. The
+without-driver archive is about 1.2 GB.
+
+```sh
+python main.py --dataset estogu --data-dir data/estogu --setup without_driver
+```
+
+The ESTOGU run compares **LightGBM** and **XGBoost** on extracted features
+against a **1D-CNN** on raw signal windows. All three use the same
+recording-level train/test split. The report includes accuracy, balanced
+accuracy, macro-F1, and weighted-F1; the selected model is the one with the
+highest macro-F1 (balanced accuracy breaks ties). Model files and
+`comparison.json` are written to `artifacts/model_comparison/`.
+
+ESTOGU's sampling rate is inferred from its timestamp column; use
+`--sample-rate` if that column is unsuitable. By default, up to 8 recordings
+per class and 10 one-second windows per recording are used; when `both` is
+selected, the file cap is split across driver setups. Use
+`--max-files-per-class 0` and `--max-windows-per-file 0` to process all
+recordings and complete windows. `--cnn-epochs`, `--cnn-samples`, and
+`--xgb-estimators` control training cost. The CNN waveform resampling and
+normalization are fitted from the training partition only.
+
+For a full With Driver evaluation, use every recording and every complete
+window while holding out the 50 Hz operating condition from training:
+
+```sh
+python main.py --dataset estogu --data-dir data/estogu --setup with_driver \
+  --full-dataset --holdout-frequency 50 \
+  --model-out artifacts/estogu_with_driver_50hz_holdout
+```
+
+This may take considerably longer and use more memory than the quick default.
+The held-out 50 Hz frequency is tested only; it is not included in training.
+To evaluate a different frequency, change `--holdout-frequency`. Each run
+should use its own `--model-out` directory to preserve its metrics and models.
+
+UOEMD loading remains available through the loader, but its model training is
+owned by the teammate's separate workstream.
+
+The dataset label taxonomies are mapped into the repository's existing fault
+classes: ESTOGU bearing/rotor-bar/stator conditions and UOEMD condition codes
+are mapped to the corresponding `bearing`, `rotor`, `stator`, `electrical`,
+`imbalance`, or `healthy` labels. Dataset evaluation is classification only;
+it does not imply run-to-failure RUL supervision.
+
 ## Why this is structured the way it is
 
 Most "AI for predictive maintenance" demos are a single model bolted onto a
@@ -56,6 +123,7 @@ override protection" a provable property instead of a hope.
 | `orchestrator.py` | Sequences all agents, assembles the Motor Decision Contract, writes the audit log |
 | `llm_copilot.py` | Local llama.cpp call for explanation/work-order drafting only — never diagnosis |
 | `main.py` | Runnable end-to-end demo on synthetic signals |
+| `dataset_loaders.py` | Streaming CSV loaders for official UOEMD and ESTOGU recordings |
 
 ## Model choices, and what was rejected
 
