@@ -60,19 +60,27 @@ class GradientBoostedFaultClassifier:
             num_class=len(FAULT_CLASSES),
             verbosity=-1,
             min_child_samples=5,
+            n_jobs=1,
         )
         self.feature_names_: list[str] | None = None
+        self.class_labels_: list[str] = []
 
     def fit(self, X: "np.ndarray | list[dict]", y: list[str]):
         X_arr, self.feature_names_ = _to_matrix(X, self.feature_names_)
-        y_idx = [FAULT_CLASSES.index(label) for label in y]
+        unknown_labels = sorted(set(y) - set(FAULT_CLASSES))
+        if unknown_labels:
+            raise ValueError(f"Unsupported fault labels: {', '.join(unknown_labels)}")
+        self.class_labels_ = sorted(set(y), key=FAULT_CLASSES.index)
+        label_to_index = {label: index for index, label in enumerate(self.class_labels_)}
+        y_idx = [label_to_index[label] for label in y]
+        self.model.set_params(num_class=len(self.class_labels_))
         self.model.fit(X_arr, y_idx)
         return self
 
     def predict_proba(self, X: "np.ndarray | list[dict]") -> dict:
         X_arr, _ = _to_matrix(X, self.feature_names_)
         proba = self.model.predict_proba(X_arr)[0]
-        return {cls: float(p) for cls, p in zip(FAULT_CLASSES, proba)}
+        return {cls: float(p) for cls, p in zip(self.class_labels_, proba)}
 
     def feature_importances(self) -> dict:
         if self.feature_names_ is None:

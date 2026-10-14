@@ -2,6 +2,7 @@ numpy
 scipy
 scikit-learn
 lightgbm
+xgboost
 torch
 faiss-cpu
 requests
