@@ -50,7 +50,7 @@ export default function ArchitectureFlow() {
     <Section id="architecture" tone="dark" labelledBy="arch-title">
       <SectionHeader
         id="arch-title"
-        eyebrow="01 · Architecture"
+        eyebrow="Architecture"
         title={<>Three loops,<br />sorted by speed</>}
         intro={<>Auto-stop does not sit at the end of the pipeline. Safety runs first, locally, in parallel with everything else.</>}
       />

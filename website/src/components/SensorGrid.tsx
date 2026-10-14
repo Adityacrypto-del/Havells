@@ -11,7 +11,7 @@ export default function SensorGrid() {
     <Section id="sensors" tone="dark" labelledBy="sensors-title">
       <SectionHeader
         id="sensors-title"
-        eyebrow="03 · Sensors"
+        eyebrow="Sensors"
         title={<>Eight signals,<br />each with a job</>}
         intro="Hover or focus a card with an ⓘ to read its limitation."
       />

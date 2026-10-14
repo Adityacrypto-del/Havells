@@ -10,7 +10,7 @@ export default function ReflexTable() {
     <Section id="reflex" tone="dark" labelledBy="reflex-title">
       <SectionHeader
         id="reflex-title"
-        eyebrow="05 · Loop 1 · Reflex"
+        eyebrow="Loop 1 · Reflex"
         title={<>Eleven rules.<br />Zero machine learning.</>}
         intro="Deterministic limits on the motor MCU, backed by a hardware comparator. Every threshold is a starting value."
       />

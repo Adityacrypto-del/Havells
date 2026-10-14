@@ -21,7 +21,7 @@ export default function LatencyBars() {
     <Section id="latency" tone="dark" labelledBy="lat-title">
       <SectionHeader
         id="lat-title"
-        eyebrow="09 · Latency budget"
+        eyebrow="Latency budget"
         title={<>Instant stop.<br />Patient diagnosis.</>}
         intro={<>The stop is instant and local, the diagnosis is near-real-time, the human decision is asynchronous. Bars use a log scale.</>}
       />

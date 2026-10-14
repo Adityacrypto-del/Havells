@@ -11,7 +11,7 @@ export default function SeverityStairs() {
     <Section id="severity" tone="light" labelledBy="sev-title">
       <SectionHeader
         id="sev-title"
-        eyebrow="08 · Severity routing & HITL"
+        eyebrow="Severity routing & HITL"
         title={<>Escalate only<br />as far as needed</>}
         intro="Severity decides the route: log, recommend, escalate. A service engineer can approve, edit, reject or request more data, and the outcome goes back into the training data."
       />

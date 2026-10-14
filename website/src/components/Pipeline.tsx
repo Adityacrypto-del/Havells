@@ -40,7 +40,7 @@ export default function Pipeline() {
     <Section id="pipeline" tone="light" labelledBy="pipe-title">
       <SectionHeader
         id="pipe-title"
-        eyebrow="10 · Data pipeline & fail-safe"
+        eyebrow="Data pipeline & fail-safe"
         title={<>Features always.<br />Waveforms when it matters.</>}
       />
       <div className="grid gap-14 lg:grid-cols-2">

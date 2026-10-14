@@ -7,7 +7,7 @@ export default function FaultGrid() {
     <Section id="faults" tone="light" labelledBy="faults-title">
       <SectionHeader
         id="faults-title"
-        eyebrow="06 · Loop 2 · Intelligence"
+        eyebrow="Loop 2 · Intelligence"
         title={<>Faults that are<br />still developing</>}
         intro="Softer signals, not emergencies. These are what the ML loop watches so service can act before Loop 1 ever has to."
       />

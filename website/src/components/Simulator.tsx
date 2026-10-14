@@ -149,7 +149,7 @@ export default function Simulator() {
     <Section id="simulator" tone="light" labelledBy="sim-title">
       <SectionHeader
         id="sim-title"
-        eyebrow="04 · Live fault simulator"
+        eyebrow="Live fault simulator"
         title={<>Break it,<br />watch it protect itself</>}
         intro={
           <>

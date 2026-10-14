@@ -1,4 +1,5 @@
 import { CONCEPT_FOOTNOTE, PROJECT } from '../data/project';
+import { ROUTES, href } from '../hooks/useRoute';
 import Reveal from './Reveal';
 
 export default function Footer() {
@@ -11,7 +12,18 @@ export default function Footer() {
           </h2>
           <p className="mt-8 max-w-4xl font-mono text-xs leading-relaxed sm:text-sm">{PROJECT.summary}</p>
         </Reveal>
-        <div className="mt-16 flex flex-col gap-3 border-t border-white/30 pt-6 text-xs sm:flex-row sm:items-center sm:justify-between">
+        <nav aria-label="Footer" className="mt-12">
+          <ul className="flex flex-wrap gap-x-6 gap-y-2 text-sm font-semibold">
+            {ROUTES.map(r => (
+              <li key={r.path}>
+                <a href={href(r.path)} className="underline-offset-4 hover:underline">
+                  {r.label}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+        <div className="mt-10 flex flex-col gap-3 border-t border-white/30 pt-6 text-xs sm:flex-row sm:items-center sm:justify-between">
           <p>
             {PROJECT.title} · academic project concept for a {PROJECT.device.replace('Havells ', '')}.
           </p>

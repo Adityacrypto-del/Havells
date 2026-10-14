@@ -8,7 +8,7 @@ export default function ReferenceModels() {
     <Section id="reference" tone="light" labelledBy="ref-title">
       <SectionHeader
         id="ref-title"
-        eyebrow="02 · Reference & assumptions"
+        eyebrow="Reference & assumptions"
         title={<>What we know,<br />what we assume</>}
         intro="The design targets publicly listed Havells mixer grinders. Everything the listings do not state is an assumption to verify on the actual unit."
       />

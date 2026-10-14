@@ -8,7 +8,7 @@ export default function Roadmap() {
   const [ref, visible] = useReveal<HTMLDivElement>(0.2);
   return (
     <Section id="roadmap" tone="dark" labelledBy="road-title">
-      <SectionHeader id="road-title" eyebrow="11 · Roadmap" title={<>Six phases,<br />safety first</>} intro="Each phase leaves something that works on its own. Phase 1 alone gives a motor that stops on jam and overheat." />
+      <SectionHeader id="road-title" eyebrow="Roadmap" title={<>Six phases,<br />safety first</>} intro="Each phase leaves something that works on its own. Phase 1 alone gives a motor that stops on jam and overheat." />
 
       <div ref={ref} className="relative">
         {/* scroll-drawn line: vertical on mobile, horizontal on desktop */}
