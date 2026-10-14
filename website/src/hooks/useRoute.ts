@@ -10,14 +10,20 @@ export const ROUTES = [
   { path: '/roadmap', label: 'Roadmap' },
 ] as const;
 
-export type RoutePath = (typeof ROUTES)[number]['path'];
+/** Account pages: routable, but not listed in the public page navigation. */
+export const ACCOUNT_ROUTES = ['/login', '/signup', '/customer', '/service'] as const;
 
-const isRoute = (p: string): p is RoutePath => ROUTES.some(r => r.path === p);
+export type RoutePath = (typeof ROUTES)[number]['path'] | (typeof ACCOUNT_ROUTES)[number];
+
+const isRoute = (p: string): p is RoutePath => ROUTES.some(r => r.path === p) || (ACCOUNT_ROUTES as readonly string[]).includes(p);
 
 function read(): RoutePath {
-  const raw = window.location.hash.replace(/^#/, '') || '/';
+  const raw = (window.location.hash.replace(/^#/, '') || '/').split('?')[0];
   return isRoute(raw) ? raw : '/';
 }
+
+/** Query string inside the hash, e.g. #/signup?role=service */
+export const hashParams = () => new URLSearchParams(window.location.hash.split('?')[1] ?? '');
 
 /** Minimal hash router: #/sensors → '/sensors'. Unknown hashes fall back to home. */
 export function useRoute(): RoutePath {

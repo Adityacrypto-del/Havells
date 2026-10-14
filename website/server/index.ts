@@ -33,8 +33,10 @@ const SECURE_COOKIE = process.env.NODE_ENV === 'production';
 // ---------------------------------------------------------------------------
 
 class HttpError extends Error {
-  constructor(public status: number, message: string) {
+  status: number;
+  constructor(status: number, message: string) {
     super(message);
+    this.status = status;
   }
 }
 const bad = (msg: string) => new HttpError(400, msg);

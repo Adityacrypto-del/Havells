@@ -98,7 +98,8 @@ export function decide({ kind, incident, consentCalls, hasPhone, now }: PolicyIn
   let callSkipped: string | null = null;
   if (callReason) {
     const cooldown = CALL_COOLDOWN_MIN[severity];
-    if (incident?.lastCallAt && minutes(now - incident.lastCallAt) < cooldown) {
+    // escalation (getting worse) always gets through; otherwise respect the cooldown
+    if (incident?.lastCallAt && !escalated && minutes(now - incident.lastCallAt) < cooldown) {
       callSkipped = `Already called ${Math.round(minutes(now - incident.lastCallAt))} min ago (cooldown ${cooldown} min)`;
     } else if (!consentCalls) {
       callSkipped = 'Customer has not consented to automated calls';

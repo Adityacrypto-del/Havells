@@ -73,3 +73,9 @@ test('info with no open incident: log only', () => {
   const d = decide({ ...base, kind: 'info', incident: null });
   assert.ok(d.logOnly && !d.showPopup && !d.notifyHavells && !d.call);
 });
+
+test('escalation bypasses the call cooldown', () => {
+  const d = decide({ ...base, kind: 'critical', incident: open({ lastCallAt: NOW - 1 * MIN }) });
+  assert.ok(d.escalated);
+  assert.ok(d.call, 'getting worse must reach the customer even right after a warning call');
+});
