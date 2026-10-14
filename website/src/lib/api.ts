@@ -221,3 +221,69 @@ export const FAULT_NAME: Record<string, string> = {
 /** dataset fault code → knowledge-graph root */
 export const FAULT_ROOT: Record<string, string> = { bearing_wear: 'BRG', blocked_ventilation: 'VENT', imbalance: 'IMB', overload: 'OVL' };
 export const faultName = (c: string) => FAULT_NAME[c] ?? c.replace(/_/g, ' ');
+
+// ---- live fleet (generated now) ----
+export type LivePhase = 'off' | 'startup' | 'steady' | 'shutdown' | 'tripped';
+export interface LiveMotor {
+  id: string;
+  jar: string;
+  speed: number;
+  phase: LivePhase;
+  runtime: number;
+  truth: { code: string; severity: string } | null;
+  trip: { rule: string; ts: number } | null;
+  quality: string;
+  f: { rpm: number; target: number; irms: number; ipeak: number; temp: number; vib: number; v1x: number; hf: number } | null;
+  symptoms: Partial<Record<Symptom, number>>;
+  diagnosis: { root: string; confidence: number; uncertain: boolean } | null;
+  capturing: { eventId: number; stored: number } | null;
+  buffered: number;
+  lastEvent: { id: number; kind: string; severity: string; rule: string | null; ts: number } | null;
+  stats: { discarded: number; stored: number; events: number; trips: number };
+}
+export interface LiveSnapshot {
+  ts: number;
+  autoFaults: boolean;
+  motors: LiveMotor[];
+}
+
+// ---- database browser ----
+export type DbName = 'live' | 'recorded';
+export interface DbInfo {
+  name: DbName;
+  path: string;
+  sizeBytes: number;
+  tables: { name: string; rows: number }[];
+  views: string[];
+}
+export interface DbEvent {
+  event_id: number;
+  device_id: string;
+  ts: number;
+  loop: number;
+  kind: string;
+  severity: Severity;
+  rule: string | null;
+  motor_stopped: number;
+  windows: number;
+  diagnosis: string | null;
+  confidence: number | null;
+  recording: number | null;
+}
+export interface DbEventDetail {
+  event: Record<string, unknown> & { event_id: number; device_id: string; ts: number; kind: string; severity: Severity; rule: string | null; details: string | null };
+  recording: number;
+  windows: {
+    window_id: number;
+    ts: number;
+    operating_phase: string;
+    quality_label: string;
+    features: Record<string, number>;
+    truth: { fault_code: string; severity: string } | null;
+  }[];
+  diagnoses: { fault_code: string; confidence: number; model_name: string; evidence: string | null }[];
+  rootCauses: { rank: number; node_id: string; label: string; probability: number; explained: string }[];
+  notifications: { audience: string; channel: string; message: string; sent_ts: number }[];
+  audit: { audit_id: number; ts: number; actor: string; action: string; target: string; evidence: string | null }[];
+}
+export const fmtUnix = (ts: number) => new Date(ts * 1000).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'medium' });
