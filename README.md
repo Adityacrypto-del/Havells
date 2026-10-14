@@ -280,7 +280,7 @@ flowchart LR
 | Havells ticket + recommendation | Seconds to minutes (async) |
 
 "Real time" here means: **the stop is instant and local**, the diagnosis is near-real-time, the human decision is asynchronous.
-
+11111
 ---
 
 ## 12. Fail-safe principles
