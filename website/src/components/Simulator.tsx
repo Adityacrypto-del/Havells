@@ -125,7 +125,7 @@ export default function Simulator() {
   const status = tripped
     ? `Loop 1 tripped: ${s.trip!.rule}. Motor cut. Manual restart required.`
     : sev >= 0
-      ? `Severity ${sevLabel}. ${diag.uncertain ? 'Uncertain, service inspection needed.' : `Likely cause: ${GRAPH_LABELS[top!.root]}.`}`
+      ? `Severity ${sevLabel}. ${!top ? 'Minor drift, no cause identified yet.' : diag.uncertain ? 'Uncertain, service inspection needed.' : `Likely cause: ${GRAPH_LABELS[top.root]}.`}`
       : `Scenario: ${SCENARIOS.find(x => x.id === s.scenario)!.label}. All signals normal.`;
 
   const customerMsg = tripped

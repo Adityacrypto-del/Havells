@@ -1,26 +1,27 @@
 import { GRAPH_EDGES, GRAPH_LABELS, type GraphNode } from '../data/project';
 import type { Diagnosis } from '../sim/engine';
 
-const NW = 128;
+const NW = 136;
 const NH = 46;
-const COL = [8, 160, 312, 464, 616];
-// layered left→right: roots | first effects | current | temperature | stop
+const COL = [8, 162, 316, 470, 624];
+// layered left→right: roots | first effects | current | temperature | stop.
+// Rows are chosen so no edge passes behind an unrelated node.
 const POS: Record<GraphNode, [number, number]> = {
   VENT: [COL[0], 18],
-  OVL: [COL[0], 96],
-  BRG: [COL[0], 180],
-  SUPP: [COL[0], 262],
-  IMB: [COL[0], 340],
-  VIB: [COL[1], 140],
-  FRI: [COL[1], 210],
-  RPMD: [COL[1], 280],
-  VIB1: [COL[1], 340],
-  CUR: [COL[2], 180],
-  TEMP: [COL[3], 96],
-  SHUT: [COL[4], 138],
+  OVL: [COL[0], 100],
+  BRG: [COL[0], 200],
+  SUPP: [COL[0], 280],
+  IMB: [COL[0], 346],
+  VIB: [COL[1], 160],
+  FRI: [COL[1], 222],
+  RPMD: [COL[1], 284],
+  VIB1: [COL[1], 346],
+  CUR: [COL[2], 110],
+  TEMP: [COL[3], 40],
+  SHUT: [COL[4], 80],
 };
 
-function wrap(label: string, max = 17): string[] {
+function wrap(label: string, max = 20): string[] {
   const words = label.split(' ');
   const lines: string[] = [''];
   for (const w of words) {
@@ -39,7 +40,7 @@ export default function RootCauseGraph({ diag, tripped }: { diag: Diagnosis; tri
 
   return (
     <div className="scroll-x rounded-2xl border border-white/10 bg-white/[0.02] p-2">
-      <svg viewBox="0 0 752 400" className="h-auto w-full min-w-[560px]" role="img" aria-label="Root-cause knowledge graph">
+      <svg viewBox="0 0 768 418" className="h-auto w-full min-w-[560px]" role="img" aria-label="Root-cause knowledge graph">
         <defs>
           <marker id="rc-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
             <path d="M0 0 L10 5 L0 10 z" fill="rgba(246,244,239,0.45)" />
@@ -106,7 +107,7 @@ export default function RootCauseGraph({ diag, tripped }: { diag: Diagnosis; tri
           );
         })}
 
-        <text x={8} y={396} fill="rgba(246,244,239,0.45)" fontSize={10} fontFamily="JetBrains Mono, monospace">
+        <text x={8} y={414} fill="rgba(246,244,239,0.45)" fontSize={10} fontFamily="JetBrains Mono, monospace">
           ROOT CAUSES ──────────────▶ SYMPTOMS ──────────────▶ OUTCOME
         </text>
       </svg>
