@@ -7,7 +7,7 @@ export function CalibrateBadge({ label = 'calibrate', className = '' }: { label?
   return (
     <span
       title="Starting value. Calibrate on a healthy motor before trusting it."
-      className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-[#F2A900]/60 bg-[#F2A900]/15 px-2 py-0.5 align-middle font-mono text-[10px] font-medium uppercase tracking-wider text-[#B57E00] dark-badge ${className}`}
+      className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-[#F2A900]/60 bg-[#F2A900]/15 px-2 py-0.5 align-middle font-mono text-[10px] font-medium uppercase tracking-wider text-[#7A5500] dark-badge ${className}`}
     >
       <Wrench aria-hidden className="h-3 w-3" strokeWidth={2.25} />
       <span>🔧 {label}</span>
