@@ -40,6 +40,7 @@ export interface SimState {
   temp: number;
   tempSlope: number; // °C per sim-second, smoothed
   vib: number; // × baseline
+  vibTrend: number; // smoothed vibration, used for routing so noise cannot flip severity
   kurt: number;
   hf: number; // 0..1 high-frequency band energy (normalised)
   running: boolean;
@@ -68,6 +69,7 @@ export function initState(scenario: Scenario): SimState {
     temp: scenario === 'vent' ? 60 : 45,
     tempSlope: 0,
     vib: 1,
+    vibTrend: 1,
     kurt: 3,
     hf: 0.1,
     running: true,
@@ -147,6 +149,7 @@ export function step(s: SimState, dt: number, rnd: () => number = Math.random): 
     }
   }
 
+  s.vibTrend = approach(s.vibTrend, s.vib, 2, dt);
   s.tempSlope = approach(s.tempSlope, (s.temp - prevTemp) / Math.max(dt, 1e-3), 3, dt);
   s.angle = (s.angle + (s.rpm / 60) * 360 * dt * 0.02) % 360; // visual rotation, slowed 50x
 
@@ -176,7 +179,12 @@ function tripMotor(s: SimState, rule: string, held: number) {
 function severityOf(s: SimState): Severity {
   if (s.trip) return 3;
   if (s.scenario === 'vent') return s.warnLatched ? 1 : s.temp >= TEMP_INFO ? 0 : -1;
-  if (s.scenario === 'bearing') return s.vib > 2.2 ? 2 : s.vib > 1.6 ? 1 : s.vib > 1.25 ? 0 : -1;
+  if (s.scenario === 'bearing') {
+    // wear does not heal: severity only escalates
+    const v = s.vibTrend;
+    const next: Severity = v > 2.2 ? 2 : v > 1.6 ? 1 : v > 1.25 ? 0 : -1;
+    return Math.max(s.severity, next) as Severity;
+  }
   return -1;
 }
 
