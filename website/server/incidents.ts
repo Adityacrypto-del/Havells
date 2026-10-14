@@ -7,7 +7,7 @@ export interface DeviceEvent {
   cause: string; // root-cause node (VENT, BRG, …) or reflex rule name ("Stall / jam")
   confidence?: number;
   evidence?: string;
-  source: 'device' | 'simulator';
+  source: 'device' | 'simulator' | 'replay';
 }
 
 interface IncidentRow {
@@ -79,7 +79,7 @@ export async function handleEvent(customerId: number, ev: DeviceEvent) {
     id = Number(r.lastInsertRowid);
   }
 
-  log(id, ev.source === 'simulator' ? 'simulator' : 'device', `event:${ev.kind}`, [ev.cause, ev.evidence].filter(Boolean).join(' · '));
+  log(id, ev.source === 'device' ? 'device' : ev.source, `event:${ev.kind}`, [ev.cause, ev.evidence].filter(Boolean).join(' · '));
   if (d.escalated) log(id, 'policy', 'escalated', `${state?.severity} → ${d.severity}`);
   for (const r of d.reasons) log(id, 'policy', 'reason', r);
 
