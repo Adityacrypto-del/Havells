@@ -67,7 +67,7 @@ export default function ArchitectureFlow() {
               </feMerge>
             </filter>
             {([0, 1, 2, 3] as Loop[]).map(l => (
-              <marker key={l} id={`arrow-${l}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <marker key={l} id={`arrow-${l}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
                 <path d="M0 0 L10 5 L0 10 z" fill={LOOP_COLOR[l]} />
               </marker>
             ))}
@@ -82,8 +82,8 @@ export default function ArchitectureFlow() {
           <text x={994} y={288} fill="#8FB0F5" fontSize={11} fontWeight={700} letterSpacing={1.5} fontFamily="JetBrains Mono, monospace">LOOP 3 · AGENTIC</text>
 
           {/* parallel marker */}
-          <text x={575} y={190} fill="#F6F4EF" fontSize={30} fontWeight={700} textAnchor="middle" fontFamily="Anton, sans-serif">‖</text>
-          <text x={575} y={208} fill="#F6F4EF" fillOpacity={0.7} fontSize={10} textAnchor="middle" letterSpacing={1.2} fontFamily="JetBrains Mono, monospace">PARALLEL</text>
+          <text x={528} y={186} fill="#F6F4EF" fontSize={30} fontWeight={700} textAnchor="middle" fontFamily="Anton, sans-serif">‖</text>
+          <text x={528} y={204} fill="#F6F4EF" fillOpacity={0.7} fontSize={10} textAnchor="middle" letterSpacing={1.2} fontFamily="JetBrains Mono, monospace">PARALLEL</text>
 
           {/* edges */}
           {EDGES.map((e, i) => (

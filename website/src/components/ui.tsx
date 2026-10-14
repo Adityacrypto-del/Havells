@@ -39,7 +39,7 @@ export function Section({
 }) {
   const toneCls = tone === 'dark' ? 'bg-[#0E0E10] text-[#F6F4EF] tone-dark' : 'bg-[#F6F4EF] text-[#0E0E10] tone-light';
   return (
-    <section id={id} aria-labelledby={labelledBy} className={`scroll-mt-16 px-4 py-20 sm:px-8 sm:py-28 ${toneCls} ${className}`}>
+    <section id={id} aria-labelledby={labelledBy} className={`scroll-mt-14 px-4 py-20 sm:px-8 sm:py-28 ${toneCls} ${className}`}>
       <div className="mx-auto w-full max-w-6xl">{children}</div>
     </section>
   );

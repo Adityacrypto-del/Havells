@@ -69,6 +69,7 @@ body {
 }
 
 .scroll-x {
+  position: relative; /* contain absolutely positioned (sr-only) descendants */
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
 }
