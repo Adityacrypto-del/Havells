@@ -50,6 +50,9 @@ export interface SimState {
   severity: Severity;
   /** evidence frozen at the moment of a trip, so diagnosis reflects pre-stop signals */
   frozen: Evidence | null;
+  /** noise-free current / RPM for scenarios with dynamics; noise is added on top each step */
+  iBase: number;
+  rpmBase: number;
   // waveform state
   phaseC: number;
   phaseV: number;
@@ -74,6 +77,8 @@ export function initState(scenario: Scenario): SimState {
     warnLatched: false,
     severity: -1,
     frozen: null,
+    iBase: RATED_A,
+    rpmBase: CMD_RPM,
     phaseC: 0,
     phaseV: 0,
     angle: 0,
@@ -107,11 +112,14 @@ export function step(s: SimState, dt: number, rnd: () => number = Math.random): 
       }
       case 'jam': {
         const jammed = s.t >= 1.5;
-        s.current = approach(s.current, jammed ? 14 : RATED_A, jammed ? 45 : 10, dt) + n(0.1);
-        s.rpm = approach(s.rpm, jammed ? 2500 : CMD_RPM, jammed ? 25 : 10, dt) + n(80);
+        s.iBase = approach(s.iBase, jammed ? 14 : RATED_A, jammed ? 45 : 10, dt);
+        s.rpmBase = approach(s.rpmBase, jammed ? 2500 : CMD_RPM, jammed ? 25 : 10, dt);
+        s.current = s.iBase + n(0.08);
+        s.rpm = s.rpmBase + n(80);
+        // vibration burst: broadband, not the HF bearing signature
         s.vib = jammed ? 2.2 + n(0.4) : 1 + n(0.04);
-        s.kurt = jammed ? 3.6 : 3;
-        s.hf = jammed ? 0.35 : 0.1;
+        s.kurt = jammed ? 3.5 : 3 + n(0.1);
+        s.hf = jammed ? 0.2 : 0.1;
         s.temp = approach(s.temp, 55, 0.05, dt);
         break;
       }
