@@ -17,7 +17,10 @@ import Pipeline from './components/Pipeline';
 import Roadmap from './components/Roadmap';
 import Footer from './components/Footer';
 import { Section, SectionHeader } from './components/ui';
-import { useRoute, type RoutePath } from './hooks/useRoute';
+import AuthPage from './components/AuthPage';
+import CustomerDashboard from './components/CustomerDashboard';
+import ServiceDashboard from './components/ServiceDashboard';
+import { ROUTES, useRoute, type RoutePath } from './hooks/useRoute';
 
 const PAGES: Record<RoutePath, () => ReactNode> = {
   '/': () => (
@@ -60,7 +63,13 @@ const PAGES: Record<RoutePath, () => ReactNode> = {
       <Roadmap />
     </>
   ),
+  '/login': () => <AuthPage mode="login" />,
+  '/signup': () => <AuthPage mode="signup" />,
+  '/customer': () => <CustomerDashboard />,
+  '/service': () => <ServiceDashboard />,
 };
+
+const isPublicPage = (r: RoutePath) => ROUTES.some(p => p.path === r);
 
 export default function App() {
   const route = useRoute();
@@ -80,8 +89,8 @@ export default function App() {
       <main id="main" tabIndex={-1} key={route} className="outline-none">
         {PAGES[route]()}
       </main>
-      {route !== '/' && <NextPage route={route} />}
-      <Footer />
+      {route !== '/' && isPublicPage(route) && <NextPage route={route} />}
+      <Footer showHeadline={route === '/'} />
     </>
   );
 }

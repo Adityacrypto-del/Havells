@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react';
-import { Menu, X } from 'lucide-react';
+import { LayoutDashboard, LogOut, Menu, X } from 'lucide-react';
 import { ROUTES, href, type RoutePath } from '../hooks/useRoute';
+import { dashboardPath, useAuth } from '../hooks/useAuth';
 
 export default function Navbar({ route }: { route: RoutePath }) {
   const [open, setOpen] = useState(false);
+  const { user, logout } = useAuth();
   useEffect(() => setOpen(false), [route]);
+  const dash = user ? dashboardPath(user) : null;
 
   return (
     <header className="sticky top-0 border-b border-white/10 bg-[#0E0E10]/85 text-[#F6F4EF] backdrop-blur-md" style={{ zIndex: 80 }}>
@@ -38,12 +41,31 @@ export default function Navbar({ route }: { route: RoutePath }) {
           })}
         </ul>
 
-        <a
-          href={href('/simulator')}
-          className="hidden rounded-full bg-[#E31E24] px-4 py-1.5 text-sm font-semibold text-white transition-transform duration-150 hover:scale-[1.04] lg:block"
-        >
-          Try the simulator
-        </a>
+        <div className="hidden items-center gap-2 lg:flex">
+          {user && dash ? (
+            <>
+              <a
+                href={href(dash)}
+                aria-current={route === dash ? 'page' : undefined}
+                className="inline-flex items-center gap-2 rounded-full bg-[#E31E24] px-4 py-1.5 text-sm font-semibold text-white transition-transform duration-150 hover:scale-[1.04]"
+              >
+                <LayoutDashboard aria-hidden className="h-4 w-4" /> {user.role === 'service' ? 'Service desk' : 'My mixer'}
+              </a>
+              <button type="button" onClick={logout} aria-label="Log out" title={`Log out ${user.name}`} className="grid h-9 w-9 place-items-center rounded-full text-white/70 hover:bg-white/10 hover:text-white">
+                <LogOut className="h-4 w-4" />
+              </button>
+            </>
+          ) : (
+            <>
+              <a href={href('/login')} className="rounded-full px-3 py-1.5 text-sm font-medium text-white/80 hover:bg-white/5 hover:text-white">
+                Log in
+              </a>
+              <a href={href('/signup')} className="rounded-full bg-[#E31E24] px-4 py-1.5 text-sm font-semibold text-white transition-transform duration-150 hover:scale-[1.04]">
+                Sign up
+              </a>
+            </>
+          )}
+        </div>
 
         <button
           type="button"
@@ -74,6 +96,27 @@ export default function Navbar({ route }: { route: RoutePath }) {
               </li>
             );
           })}
+          <li className="mt-2 flex gap-2 border-t border-white/10 pt-3">
+            {user && dash ? (
+              <>
+                <a href={href(dash)} className="flex-1 rounded-full bg-[#E31E24] px-4 py-2.5 text-center text-sm font-semibold text-white">
+                  {user.role === 'service' ? 'Service desk' : 'My mixer'}
+                </a>
+                <button type="button" onClick={logout} className="flex-1 rounded-full border border-white/20 px-4 py-2.5 text-sm">
+                  Log out
+                </button>
+              </>
+            ) : (
+              <>
+                <a href={href('/login')} className="flex-1 rounded-full border border-white/20 px-4 py-2.5 text-center text-sm">
+                  Log in
+                </a>
+                <a href={href('/signup')} className="flex-1 rounded-full bg-[#E31E24] px-4 py-2.5 text-center text-sm font-semibold text-white">
+                  Sign up
+                </a>
+              </>
+            )}
+          </li>
         </ul>
       </div>
     </header>
