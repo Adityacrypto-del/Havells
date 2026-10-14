@@ -1,4 +1,4 @@
-import { ArrowRight, Bot, Cpu, Database, FlaskConical, Map, ShieldAlert, Workflow, type LucideIcon } from 'lucide-react';
+import { ArrowRight, Bot, Cpu, Database, FlaskConical, Map, Radio, ShieldAlert, Workflow, type LucideIcon } from 'lucide-react';
 import { PROJECT } from '../data/project';
 import { href, type RoutePath } from '../hooks/useRoute';
 import Reveal from './Reveal';
@@ -8,7 +8,8 @@ const CARDS: { to: RoutePath; title: string; text: string; icon: LucideIcon; acc
   { to: '/architecture', title: 'Architecture', text: 'Three loops sorted by speed, plus the reference models and assumptions.', icon: Workflow, accent: '#E31E24' },
   { to: '/sensors', title: 'Sensors', text: 'Eight signals and the health checks that run before any model.', icon: Cpu, accent: '#F2A900' },
   { to: '/simulator', title: 'Live simulator', text: 'Jam the jar, block the vents or wear a bearing and watch the system respond.', icon: FlaskConical, accent: '#22C55E' },
-  { to: '/live', title: 'Live data', text: 'Recorded fault runs from the SQLite database, streamed window by window and diagnosed live.', icon: Database, accent: '#8FB0F5' },
+  { to: '/live', title: 'Live data', text: 'Virtual motors running now: mostly healthy, sometimes faulting or crashing. Plus recorded runs from the dataset.', icon: Radio, accent: '#86EFAC' },
+  { to: '/database', title: 'Database', text: 'Where the SQLite files are, every stored fault event with the seconds around it, and every table.', icon: Database, accent: '#8FB0F5' },
   { to: '/safety', title: 'Safety', text: 'Reflex rules, developing faults, severity routing and the latency budget.', icon: ShieldAlert, accent: '#F97316' },
   { to: '/agents', title: 'Models & agents', text: 'Which model runs where, the ten roles, and the guardrails.', icon: Bot, accent: '#5B8DEF' },
   { to: '/roadmap', title: 'Pipeline & roadmap', text: 'Data pipeline, fail-safe layers and the six build phases.', icon: Map, accent: '#A78BFA' },

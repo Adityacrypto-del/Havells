@@ -44,6 +44,25 @@ central Havells queue. When a new centre signs up, customers in the central queu
 Calls respect consent, have a cooldown (10 min for stops, 6 h otherwise), and escalation always gets through.
 The server never stops or restarts a motor; it only learns about stops afterwards.
 
+## Live fleet and the live fault database
+
+When the server starts, four virtual motors (`LIVE_001`–`LIVE_004`, `server/liveFleet.ts`) begin generating a
+feature window every 0.25 s: healthy run cycles most of the time, with random faults (about one run in four) or
+faults you inject from the **Live data → Live fleet** tab. Each motor acts as its own MCU: Loop 1 rules
+(over-temperature, stall/jam, severe vibration, sustained overload, critical sensor failure) trip it and it stays
+stopped until **Manual restart** (in random-fault mode a simulated customer restarts it after 20 s).
+
+Storage follows `database/fault_capture.py`: healthy windows live only in a 10-second memory buffer and are
+dropped. When a fault event fires (trip, confident diagnosis, temperature warning or sensor fault), that buffer and
+the following seconds are written to **`data/mixer/live.db`**, linked to the event, with simulator-truth labels,
+diagnosis, ranked root causes, notifications and the append-only audit log. Same schema and reference data as
+`mixer.db`, so the Python tools work on it (`db.connect("data/mixer/live.db")`). The file is git-ignored; delete it
+to start fresh. `LIVE_FLEET=off` disables the generator; `LIVE_DB` changes the path. The live fleet is not linked to
+customer accounts, so it never places phone calls.
+
+The **Database** page (`#/database`) browses both SQLite files: location and commands to open them, every table
+with row counts, fault events with the stored windows around each one, and a paged table browser.
+
 ## Live data: the recorded fleet (from the `model` branch)
 
 `#/live` streams real recordings from `data/mixer/mixer.db` (repo root), the fault-only SQLite database built by
@@ -104,8 +123,8 @@ assistant gets a WebRTC conversation token from `GET /api/agent/session` using t
 |---|---|
 | `src/data/project.ts` | All page content. Taken from the project README. Edit text here, not in components. |
 | `src/sim/engine.ts` | Simulator physics, Loop 1 reflex rules, root-cause scoring. No React. |
-| `server/` | API: `index.ts` routes, `fleet.ts` + `npz.ts` + `evaluate.ts` recorded-fleet streaming, `policy.ts` alert rules, `callAgent.ts` ElevenLabs/Twilio, `locality.ts` centre assignment, `db.ts` schema. Data in `server/data/` (git-ignored). |
-| `src/App.tsx` | Page map. Hash routes: `#/`, `#/architecture`, `#/sensors`, `#/simulator`, `#/live`, `#/safety`, `#/agents`, `#/roadmap`, plus `#/login`, `#/signup`, `#/customer`, `#/service`. |
+| `server/` | API: `index.ts` routes, `liveFleet.ts` + `liveDb.ts` live generator and fault capture, `fleet.ts` + `npz.ts` + `evaluate.ts` recorded-fleet streaming, `policy.ts` alert rules, `callAgent.ts` ElevenLabs/Twilio, `locality.ts` centre assignment, `db.ts` schema. Data in `server/data/` (git-ignored). |
+| `src/App.tsx` | Page map. Hash routes: `#/`, `#/architecture`, `#/sensors`, `#/simulator`, `#/live`, `#/database`, `#/safety`, `#/agents`, `#/roadmap`, plus `#/login`, `#/signup`, `#/customer`, `#/service`. |
 | `src/hooks/useRoute.ts` | Tiny hash router + the route list the navbar, footer and prev/next links use. |
 | `src/components/` | One file per section (Hero, ArchitectureFlow, Simulator, …). |
 | `src/hooks/` | Router, count-up, reveal-on-scroll, rAF loop, mobile/reduced-motion. |

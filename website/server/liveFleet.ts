@@ -38,7 +38,7 @@ type Phase = 'off' | 'startup' | 'steady' | 'shutdown' | 'tripped';
 // 🔧 Loop 1 limits (README §5.2 starting values, in this simulator's units)
 const LIMIT = { tempStopC: 110, stallFrac: 0.3, stallPeakA: 4.5, severeVibG: 0.9, overloadA: 2.6 };
 const DEBOUNCE = { temp: 2, stall: 2, vib: 4, overload: 20, sensor: 4 }; // windows of 0.25 s
-const AUTO_FAULT_P = 0.4; // chance that a run develops a fault in auto mode
+const AUTO_FAULT_P = 0.25; // chance that a run develops a fault in auto mode (most runs stay healthy)
 const AUTO_RESTART_S = 20; // simulated customer presses restart after a trip (auto mode only)
 const ROOT_TO_FAULT: Record<string, string> = { BRG: 'bearing_wear', VENT: 'blocked_ventilation', IMB: 'imbalance', OVL: 'overload', SUPP: 'supply_problem' };
 const TRIP_TO_FAULT: Record<string, string> = {
@@ -134,7 +134,7 @@ function newMotor(id: string): Motor {
 const severityDuration: Record<Sev, number> = { high: 14, medium: 26, low: 45 };
 
 function scheduleFault(m: Motor, code?: FaultCode, sev?: Sev, inS = 0) {
-  const c = code ?? pick(['bearing_wear', 'blocked_ventilation', 'imbalance', 'imbalance', 'overload', 'jar_jam', 'jar_jam', 'sensor_fault'] as const);
+  const c = code ?? pick(['bearing_wear', 'bearing_wear', 'blocked_ventilation', 'imbalance', 'overload', 'jar_jam', 'sensor_fault'] as const);
   const s = sev ?? pick(['low', 'medium', 'high', 'high'] as const);
   m.fault = {
     code: c,
