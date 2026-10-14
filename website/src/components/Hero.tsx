@@ -88,7 +88,7 @@ export default function Hero() {
       </h1>
 
       {/* ghost words */}
-      <div aria-hidden className="pointer-events-none absolute inset-x-0 flex select-none justify-center" style={{ top: isMobile ? '17%' : '8%', zIndex: 2 }}>
+      <div aria-hidden className="pointer-events-none absolute inset-x-0 flex select-none justify-center" style={{ top: isMobile ? '27%' : '8%', zIndex: 2 }}>
         <div className="grid">
           {STAGES.map((s, i) => (
             <span
@@ -127,8 +127,8 @@ export default function Hero() {
         <span className="font-mono">
           {String(activeIndex + 1).padStart(2, '0')} / {String(N).padStart(2, '0')}
         </span>
-        <span aria-hidden className="h-px w-8 bg-current opacity-60" />
-        Predictive safety for BLDC mixers
+        <span aria-hidden className="hidden h-px w-8 bg-current opacity-60 sm:block" />
+        <span className="hidden sm:inline">Predictive safety for BLDC mixers</span>
       </p>
 
       {/* left / right arrows */}

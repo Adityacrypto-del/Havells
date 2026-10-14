@@ -5,7 +5,7 @@ function StatValue({ stat, trigger, instant }: { stat: Stat; trigger: number; in
   const decimals = Number.isInteger(stat.value) ? 0 : 1;
   const v = useCountUp(stat.value, trigger, 650, instant);
   return (
-    <span className="font-display text-[30px] leading-none tracking-[-0.01em] sm:text-[44px]">
+    <span className="whitespace-nowrap font-display text-[30px] leading-none tracking-[-0.01em] sm:text-[44px]">
       {stat.prefix && <span className="mr-1">{stat.prefix}</span>}
       {v.toFixed(decimals)}
       {stat.unit && <span className="ml-1 font-sans text-[10px] font-semibold uppercase tracking-wider opacity-80 sm:text-xs">{stat.unit}</span>}
@@ -38,7 +38,7 @@ export default function StatPanel({
       }}
     >
       {stats.map(s => (
-        <div key={`${activeIndex}-${s.label}`} className="flex min-w-0 flex-col-reverse gap-1">
+        <div key={`${activeIndex}-${s.label}`} className="flex min-w-0 flex-col-reverse justify-start gap-1">
           <dt className="text-[10px] font-semibold uppercase tracking-[0.14em] opacity-80 sm:text-[11px]">{s.label}</dt>
           <dd>
             <StatValue stat={s} trigger={activeIndex} instant={reduced} />

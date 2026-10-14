@@ -16,7 +16,7 @@ const CARDS: { to: RoutePath; title: string; text: string; icon: LucideIcon; acc
 export default function Overview() {
   return (
     <Section tone="dark" labelledBy="overview-title">
-      <SectionHeader id="overview-title" eyebrow="Explore the system" title={<>Sense. Diagnose.<br />Protect.</>} intro={PROJECT.summary} />
+      <SectionHeader id="overview-title" eyebrow="Start here" title={<>Explore<br />the system</>} intro={PROJECT.summary} />
       <Reveal className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" stagger={60}>
         {CARDS.map(c => {
           const Icon = c.icon;
