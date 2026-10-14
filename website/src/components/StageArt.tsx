@@ -29,7 +29,7 @@ function Mixer({ panel }: { panel: string }) {
       <path d="M62 262 Q46 296 62 330" opacity={0.55} />
       <path d="M44 248 Q22 296 44 344" opacity={0.3} />
       {/* jar */}
-      <path d="M94 234 L206 234 L193 362 L107 362 Z" fill={panel} fillOpacity={0.55} />
+      <path d="M94 234 L206 234 L193 362 L107 362 Z" fill={panel} />
       <path d="M203 258 Q246 264 242 302 Q238 338 196 340" />
       <path d="M103 298 Q126 288 150 298 T198 298" strokeDasharray="6 9" opacity={0.85} />
       <path d="M150 352 L150 334 M124 340 L176 330" />

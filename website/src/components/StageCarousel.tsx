@@ -78,7 +78,7 @@ export default function StageCarousel({
               {s.src ? (
                 <img src={s.src} alt="" className="h-full w-full object-contain object-bottom" draggable={false} />
               ) : (
-                <StageArt kind={s.art} panel={s.panel} bg={s.bg} />
+                <StageArt kind={s.art} panel={stages[activeIndex].panel} bg={stages[activeIndex].bg} />
               )}
             </div>
           </div>
