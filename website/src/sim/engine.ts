@@ -5,7 +5,7 @@
  * with values calibrated on a healthy motor (see website/README.md). Time is compressed
  * for the slow scenarios so they play out in seconds instead of minutes/weeks.
  */
-import { GRAPH_EDGES, GRAPH_LABELS, type GraphNode } from '../data/project';
+import { GRAPH_EDGES, GRAPH_LABELS, type GraphNode } from '../data/project.ts';
 
 export type Scenario = 'normal' | 'jam' | 'vent' | 'bearing';
 

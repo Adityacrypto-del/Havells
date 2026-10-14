@@ -23,6 +23,8 @@ import { assignCenter, reassignUnassigned, type Center } from './locality.ts';
 import { callCustomer, handleEvent, log, ticketId, type DeviceEvent } from './incidents.ts';
 import { AGENT_ID, callsConfigured, conversationToken } from './callAgent.ts';
 import { describe, type EventKind } from './policy.ts';
+import { fleetDb, listRuns, runPackets, runWaveform, summary, type Packet } from './fleet.ts';
+import { evaluate } from './evaluate.ts';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const DIST = fileURLToPath(new URL('../dist/', import.meta.url));
@@ -309,7 +311,8 @@ route('POST', '/api/customer/incidents/:id/ack', (req, res, [id]) => {
 
 route('POST', '/api/customer/simulate', async (req, res) => {
   const u = requireUser(req, 'customer');
-  const ev = parseEvent(await readJson(req), 'simulator');
+  const b = await readJson(req);
+  const ev = parseEvent(b, b.source === 'replay' ? 'replay' : 'simulator');
   send(res, 200, await handleEvent(u.id, ev));
 });
 
@@ -356,6 +359,78 @@ route('GET', '/api/agent/session', async (req, res) => {
       call_reason: 'Customer opened the assistant',
     },
   });
+});
+
+
+// ---- recorded fleet data (model branch: data/mixer/mixer.db, read-only) ----
+const packetCache = new Map<number, ReturnType<typeof runPackets>>();
+function cachedRun(id: number) {
+  if (!packetCache.has(id)) {
+    if (packetCache.size > 20) packetCache.delete(packetCache.keys().next().value!);
+    packetCache.set(id, runPackets(id));
+  }
+  return packetCache.get(id)!;
+}
+const requireFleet = () => {
+  if (!fleetDb()) throw new HttpError(503, 'Fleet database not found. Expected data/mixer/mixer.db (from the model branch).');
+};
+
+route('GET', '/api/fleet/summary', (_req, res) => {
+  requireFleet();
+  send(res, 200, summary());
+});
+
+route('GET', '/api/fleet/evaluation', (_req, res) => {
+  requireFleet();
+  send(res, 200, evaluate());
+});
+
+route('GET', '/api/fleet/runs', (req, res) => {
+  requireFleet();
+  const url = new URL(req.url!, 'http://x');
+  send(res, 200, { runs: listRuns(url.searchParams.get('fault'), url.searchParams.get('severity')) });
+});
+
+route('GET', '/api/fleet/runs/:id', (_req, res, [id]) => {
+  requireFleet();
+  const r = cachedRun(Number(id));
+  if (!r) throw new HttpError(404, 'Run not found');
+  send(res, 200, { run: r.run, labels: r.labels, windows: r.packets.length, durationS: r.packets.length ? r.packets.at(-1)!.ts - r.packets[0].ts : 0 });
+});
+
+route('GET', '/api/fleet/runs/:id/waveform', async (req, res, [id]) => {
+  requireFleet();
+  const kind = new URL(req.url!, 'http://x').searchParams.get('kind') === 'slow' ? 'slow' : 'fast';
+  const w = await runWaveform(Number(id), kind);
+  if (!w) throw new HttpError(404, 'No waveform stored for this run');
+  send(res, 200, w);
+});
+
+/** Server-Sent Events: replays a recorded run window by window at its recorded pace (× speed). */
+route('GET', '/api/fleet/runs/:id/stream', (req, res, [id]) => {
+  requireFleet();
+  const r = cachedRun(Number(id));
+  if (!r) throw new HttpError(404, 'Run not found');
+  const url = new URL(req.url!, 'http://x');
+  const speed = Math.min(32, Math.max(0.25, Number(url.searchParams.get('speed')) || 1));
+  let i = Math.min(r.packets.length, Math.max(0, Number(url.searchParams.get('from')) || 0));
+  res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+  res.write('retry: 3000\n\n');
+  let timer: NodeJS.Timeout | null = null;
+  const emit = (p: Packet) => res.write(`id: ${p.i}\nevent: window\ndata: ${JSON.stringify(p)}\n\n`);
+  const tick = () => {
+    if (i >= r.packets.length) {
+      res.write('event: end\ndata: {}\n\n');
+      return res.end();
+    }
+    const p = r.packets[i++];
+    emit(p);
+    const next = r.packets[i];
+    const gapMs = next ? Math.max(20, ((next.ts - p.ts) * 1000) / speed) : 0;
+    timer = setTimeout(tick, gapMs);
+  };
+  req.on('close', () => timer && clearTimeout(timer));
+  tick();
 });
 
 // ---- real device (or bridge) reporting with its device key ----

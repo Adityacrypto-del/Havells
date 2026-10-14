@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+**/__pycache__/
+data/*
+# the fault-only mixer-grinder database is tracked; everything else in data/ stays local
+!data/mixer/
+data/mixer/*.db-wal
+data/mixer/*.db-shm
+artifacts/
+*.py[cod]
+
+# website (has its own .gitignore too)
+website/node_modules/
+website/dist/
+website/server/.env
+website/server/data/
