@@ -9,7 +9,9 @@ writes the buffered seconds before it, then keeps recording for `post_s`
 seconds after it, all linked to that event.
 
 These saved windows are the input for fault classification. They become
-training data once a service engineer confirms the fault (db.record_review).
+training data once a service engineer confirms the fault (db.record_review),
+or straight away for synthetic data, whose simulator truth can be passed as
+each window's `label`.
 
 Usage, per device:
     capture = FaultCapture(conn, waveform_root, "field-0042", sample_rate_hz=3200)
@@ -54,14 +56,21 @@ class FaultCapture:
     def capturing(self) -> bool:
         return self._window_event is not None or self._raw_event is not None
 
-    def push_window(self, ts: float, window_ms: float, features: Mapping[str, float], **context) -> None:
+    @property
+    def event_id(self) -> int | None:
+        """The event whose data is being recorded, if any."""
+        return self._window_event if self._window_event is not None else self._raw_event
+
+    def push_window(self, ts: float, window_ms: float, features: Mapping[str, float],
+                    label: Mapping[str, str] | None = None, **context) -> None:
+        """label: optional known truth for this window, e.g. {"fault_code": "imbalance",
+        "source": "synthetic", "severity": "high"}; stored only if the window is."""
         if self._window_event is not None and ts > self._until:
             self._window_event = None
         if self._window_event is not None:
-            db.add_feature_window(self.conn, self.device_id, ts, window_ms, features,
-                                  event_id=self._window_event, **context)
+            self._store_window(ts, window_ms, features, label, context, self._window_event)
             return
-        self._windows.append((ts, window_ms, dict(features), context))
+        self._windows.append((ts, window_ms, dict(features), label, context))
         while self._windows and self._windows[0][0] < ts - self.pre_s:
             self._windows.popleft()
 
@@ -103,9 +112,8 @@ class FaultCapture:
         self._window_event = self._raw_event = event
         self._until = ts + self.post_s
         last_window = None
-        for w_ts, window_ms, features, context in self._windows:
-            last_window = db.add_feature_window(self.conn, self.device_id, w_ts, window_ms, features,
-                                                event_id=event, **context)
+        for w_ts, window_ms, features, label, context in self._windows:
+            last_window = self._store_window(w_ts, window_ms, features, label, context, event)
         self._windows.clear()
         if last_window is not None and event_fields.get("window_id") is None:
             with self.conn:
@@ -123,6 +131,15 @@ class FaultCapture:
         self._window_event = None
         if self._raw_event is not None:
             self._finish()
+
+    def _store_window(self, ts, window_ms, features, label, context, event) -> int:
+        window = db.add_feature_window(self.conn, self.device_id, ts, window_ms, features,
+                                       event_id=event, **context)
+        if label is not None:
+            label = dict(label)
+            db.add_label(self.conn, self.device_id, label.pop("fault_code"), label.pop("source"),
+                         start_ts=ts, end_ts=ts + 1e-6, **label)   # covers exactly this window
+        return window
 
     def _finish(self) -> None:
         arrays = {name: np.concatenate(parts) for name, parts in self._captured.items()}

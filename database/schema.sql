@@ -60,6 +60,7 @@ CREATE TABLE IF NOT EXISTS devices (
     rated_current_a REAL,                         -- calibrate: not published by Havells
     rated_rpm       REAL,                         -- calibrate
     firmware        TEXT,
+    synthetic       INTEGER NOT NULL DEFAULT 0,   -- 1: a simulated motor, not real hardware
     notes           TEXT,
     created_ts      REAL NOT NULL
 );
@@ -98,11 +99,14 @@ CREATE TABLE IF NOT EXISTS runs (
     started_ts      REAL NOT NULL,
     ended_ts        REAL,
     operator        TEXT,
+    split           TEXT CHECK (split IN ('train', 'validation', 'test')),
+    source_ref      TEXT UNIQUE,                  -- recording id in the source dataset, e.g. 'synthetic_v1/RUN_00012'
     notes           TEXT
 );
 
--- Ground truth. Seeded faults, service-confirmed faults (from HITL reviews)
--- and expert labels all land here, so training reads one table.
+-- Ground truth. Seeded faults, simulator truth for synthetic data,
+-- service-confirmed faults (from HITL reviews) and expert labels all land
+-- here, so training reads one table.
 -- A label with NULL start/end covers its whole run.
 CREATE TABLE IF NOT EXISTS labels (
     label_id        INTEGER PRIMARY KEY,
@@ -112,7 +116,7 @@ CREATE TABLE IF NOT EXISTS labels (
     severity        TEXT,                         -- e.g. '2 g imbalance mass', 'vent 50% blocked'
     start_ts        REAL,
     end_ts          REAL,
-    source          TEXT NOT NULL CHECK (source IN ('seeded', 'service_confirmed', 'expert')),
+    source          TEXT NOT NULL CHECK (source IN ('seeded', 'synthetic', 'service_confirmed', 'expert')),
     review_id       INTEGER REFERENCES hitl_reviews(review_id),
     labelled_by     TEXT,
     notes           TEXT,
@@ -134,9 +138,13 @@ CREATE TABLE IF NOT EXISTS feature_windows (
     ts              REAL NOT NULL,                -- window start
     window_ms       REAL NOT NULL,
     operating_mode  TEXT,                         -- from mode detection: dry / wet / chutney
+    operating_phase TEXT,                         -- startup / steady / speed_change / shutdown / tripped
     speed_setting   TEXT,
     rpm_commanded   REAL,
     runtime_s       REAL,                         -- continuous run time at window start
+    quality_label   TEXT,                         -- data-quality verdict, e.g. 'valid', 'stuck_sensor'
+    quality         TEXT,                         -- JSON: per-channel sensor health for this window
+    batch_key       TEXT UNIQUE,                  -- 'motor/run/seq' of a streamed batch, for idempotent ingest
     CHECK (run_id IS NOT NULL OR event_id IS NOT NULL)
 );
 CREATE INDEX IF NOT EXISTS ix_feature_windows_device_ts ON feature_windows(device_id, ts);
@@ -289,7 +297,7 @@ BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;
 -- Training view -----------------------------------------------------------
 
 -- Every feature window that has a ground-truth label, one row per window.
--- Windows covered by more than one label are excluded as ambiguous.
+-- Windows whose labels disagree are excluded as ambiguous.
 CREATE VIEW IF NOT EXISTS labelled_windows AS
 WITH matches AS (
     SELECT w.window_id, l.fault_code, l.source, l.severity
@@ -300,7 +308,8 @@ WITH matches AS (
              AND (l.end_ts IS NULL OR w.ts < l.end_ts))
         OR (l.run_id IS NULL AND w.ts >= l.start_ts AND w.ts < l.end_ts))
 )
-SELECT w.*, m.fault_code, m.source AS label_source, m.severity
+SELECT w.*, m.fault_code, MIN(m.source) AS label_source, MIN(m.severity) AS severity
 FROM feature_windows w
 JOIN matches m USING (window_id)
-WHERE w.window_id IN (SELECT window_id FROM matches GROUP BY window_id HAVING COUNT(*) = 1);
+GROUP BY w.window_id
+HAVING COUNT(DISTINCT m.fault_code) = 1;

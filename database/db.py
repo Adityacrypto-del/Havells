@@ -91,18 +91,21 @@ def _json(value) -> str | None:
     return None if value is None else json.dumps(value, sort_keys=True)
 
 
-def connect(path: str | Path) -> sqlite3.Connection:
-    conn = sqlite3.connect(path)
+def connect(path: str | Path, check_same_thread: bool = True) -> sqlite3.Connection:
+    conn = sqlite3.connect(path, check_same_thread=check_same_thread)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA journal_mode = WAL")
     return conn
 
 
-def init_db(path: str | Path) -> sqlite3.Connection:
-    """Create the schema and reference data; safe to run on an existing file."""
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
-    conn = connect(path)
+def init_db(path: str | Path, check_same_thread: bool = True) -> sqlite3.Connection:
+    """Create the schema and reference data; safe to run on an existing file.
+    Pass check_same_thread=False when one connection is shared by threads
+    behind a lock (the backend does this)."""
+    if str(path) != ":memory:":
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+    conn = connect(path, check_same_thread)
     conn.executescript(SCHEMA_PATH.read_text())
     with conn:
         conn.executemany("INSERT OR IGNORE INTO fault_types VALUES (?, ?, ?, ?)", FAULT_TYPES)
@@ -202,19 +205,23 @@ def add_feature_window(conn, device_id: str, ts: float, window_ms: float, featur
                                                       "event_id": event_id, "ts": ts,
                                                       "window_ms": window_ms, **context})
         conn.executemany("INSERT INTO feature_values VALUES (?, ?, ?)",
-                         [(window_id, name, float(value)) for name, value in features.items()])
+                         [(window_id, name, float(value)) for name, value in features.items()
+                          if value is not None])
     return window_id
 
 
 def save_waveform(conn, root: str | Path, device_id: str, start_ts: float, sample_rate_hz: float,
                   arrays: Mapping[str, np.ndarray], run_id: int | None = None,
-                  event_id: int | None = None) -> int:
-    """Write equal-length channel arrays to an .npz file and index it."""
+                  event_id: int | None = None, name: str | None = None) -> int:
+    """Write equal-length channel arrays to an .npz file and index it.
+    `name` distinguishes several files for one event, e.g. 'snapshot'."""
     lengths = {len(a) for a in arrays.values()}
     if len(lengths) != 1:
         raise ValueError("all channels must have the same number of samples")
     day = time.strftime("%Y-%m-%d", time.gmtime(start_ts))
     tag = f"run{run_id}" if run_id is not None else f"event{event_id}"
+    if name:
+        tag += f"_{name}"
     relative = Path(device_id) / day / f"{tag}_{int(start_ts * 1000)}.npz"
     target = Path(root) / relative
     target.parent.mkdir(parents=True, exist_ok=True)
