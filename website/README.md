@@ -1,6 +1,6 @@
 # Project website: Agentic Predictive-Safety System
 
-Scroll-animated single page for the Havells BLDC mixer-grinder safety concept.
+Multi-page site with a left/right hero carousel for the Havells BLDC mixer-grinder safety concept.
 React + TypeScript + Vite + Tailwind CSS 3 + `lucide-react`. No other animation or chart libraries.
 
 ## Run it
@@ -29,9 +29,11 @@ npx tailwindcss init -p
 |---|---|
 | `src/data/project.ts` | All page content. Taken from the project README. Edit text here, not in components. |
 | `src/sim/engine.ts` | Simulator physics, Loop 1 reflex rules, root-cause scoring. No React. |
+| `src/App.tsx` | Page map. Hash routes: `#/`, `#/architecture`, `#/sensors`, `#/simulator`, `#/safety`, `#/agents`, `#/roadmap`. |
+| `src/hooks/useRoute.ts` | Tiny hash router + the route list the navbar, footer and prev/next links use. |
 | `src/components/` | One file per section (Hero, ArchitectureFlow, Simulator, …). |
-| `src/hooks/` | Scroll progress, count-up, reveal-on-scroll, rAF loop, mobile/reduced-motion. |
-| `public/stages/` | Optional PNGs to replace the hero's inline SVG art (set `src` on a stage in `Hero.tsx`). |
+| `src/hooks/` | Router, count-up, reveal-on-scroll, rAF loop, mobile/reduced-motion. |
+| `public/stages/` | Hero carousel images (background removed). Swap a file to change a stage's picture. |
 
 ## Calibrating the simulator / using real device data
 
