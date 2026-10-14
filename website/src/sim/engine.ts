@@ -41,6 +41,8 @@ export interface SimState {
   tempSlope: number; // °C per sim-second, smoothed
   vib: number; // × baseline
   vibTrend: number; // smoothed vibration, used for routing so noise cannot flip severity
+  iAvg: number; // windowed (smoothed) features used for symptom detection
+  kurtAvg: number;
   kurt: number;
   hf: number; // 0..1 high-frequency band energy (normalised)
   running: boolean;
@@ -70,6 +72,8 @@ export function initState(scenario: Scenario): SimState {
     tempSlope: 0,
     vib: 1,
     vibTrend: 1,
+    iAvg: RATED_A,
+    kurtAvg: 3,
     kurt: 3,
     hf: 0.1,
     running: true,
@@ -150,6 +154,8 @@ export function step(s: SimState, dt: number, rnd: () => number = Math.random): 
   }
 
   s.vibTrend = approach(s.vibTrend, s.vib, 2, dt);
+  s.iAvg = approach(s.iAvg, s.current, 4, dt);
+  s.kurtAvg = approach(s.kurtAvg, s.kurt, 2, dt);
   s.tempSlope = approach(s.tempSlope, (s.temp - prevTemp) / Math.max(dt, 1e-3), 3, dt);
   s.angle = (s.angle + (s.rpm / 60) * 360 * dt * 0.02) % 360; // visual rotation, slowed 50x
 
@@ -201,8 +207,8 @@ export function evidenceOf(s: SimState): Evidence {
   if (s.frozen) return s.frozen;
   const e: Evidence = {};
   if (s.temp > TEMP_INFO || s.tempSlope > 1.5) e.TEMP = clamp01((s.temp - 60) / 30);
-  if (s.current > 1.1 * RATED_A) e.CUR = clamp01((s.current / RATED_A - 1) / 0.5);
-  if (s.kurt > 4 || s.hf > 0.3) e.VIB = clamp01((s.kurt - 3) / 3);
+  if (s.iAvg > 1.1 * RATED_A) e.CUR = clamp01((s.iAvg / RATED_A - 1) / 0.5);
+  if (s.kurtAvg > 4 || s.hf > 0.3) e.VIB = clamp01((s.kurtAvg - 3) / 3);
   if (s.running && s.rpm < 0.7 * CMD_RPM) e.RPMD = clamp01((0.7 * CMD_RPM - s.rpm) / (0.4 * CMD_RPM));
   return e;
 }
