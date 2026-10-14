@@ -1,0 +1,62 @@
+# Continuous real-time simulator settings.
+# Standalone:  python -m havells_monitor.synthetic_data.realtime_simulator --config config/simulator.yaml
+# In-backend:  python -m havells_monitor.backend   (autostarts the simulator when `autostart: true`)
+
+motor_profile_file: config/motor_profiles.yaml
+sensor_profile_file: config/sensor_profiles.yaml
+sensor_profile: default_v1
+scenario_file: config/scenario_profiles.yaml
+safety_rules_file: config/safety_rules.yaml
+
+motor_id: MOTOR_001             # an instance from the synthetic population
+seed: 42
+autostart: true                 # used by the backend's in-process simulator
+time_scale: 1.0                 # 1.0 = real time; 5.0 = five simulated seconds per wall second
+
+window_s: 0.5                   # feature window; one telemetry batch per window
+stream_slow_rate_hz: 10         # slow readings are decimated to this rate for streaming
+                                # (features are always computed from full-rate data)
+
+# Continuous "usage" program: the simulated user runs the mixer in sessions and
+# occasionally a scheduled scenario happens. Runs until stopped.
+program:
+  mode: continuous              # continuous | single
+  session_run_s: [40.0, 90.0]
+  session_off_s: [8.0, 20.0]
+  # Scenario chosen per session (weights). `healthy` dominates, like real use.
+  scenario_weights:
+    healthy: 5
+    variable_load: 3
+    overload: 1
+    imbalance: 1
+    overheating: 1
+    jar_jam: 1
+    bearing_degradation: 1
+    sensor_fault: 1
+  # After a simulated trip the motor stays stopped. It is NEVER restarted
+  # automatically by the safety logic; this models the user pressing the
+  # restart button after inspection. null = wait for a manual /reset call.
+  simulated_user_reset_after_s: 15.0
+
+# Optional fixed schedule applied on top of the program (first-session timing).
+auto_scenarios: []
+#  - {after_s: 60, scenario: imbalance}
+#  - {after_s: 180, scenario: jar_jam}
+
+snapshots:
+  enabled: true
+  pre_trigger_s: 1.0            # raw waveform kept before the trigger
+  post_trigger_s: 0.5
+  triggers: [trip, quality_failed]
+  decimate: 1                   # 1 = full 3200 Hz
+
+transport:
+  kind: http                    # http | none
+  url: http://127.0.0.1:8020/api/v1/ingest/batch
+  timeout_s: 2.0
+  buffer_dir: runs/live/buffer  # local spool when the backend is unreachable
+  max_buffer_batches: 20000
+
+persistence:
+  enabled: true
+  dir: runs/live                # batches.jsonl + events.jsonl per session, replayable

@@ -1,0 +1,158 @@
+# Scenario definitions. Ground-truth labels come ONLY from here (via the scenario
+# scheduler), never from the generated signal values.
+#
+# Label families are kept separate:
+#   motor condition   -> primary_condition / secondary_condition (normal, overload, ...)
+#   data quality      -> data_quality_label (valid, missing_samples, stuck_sensor, ...)
+#   operating context -> operating_mode (dry_grinding, ...) and operating_phase
+#                        (off, startup, steady, shutdown, tripped). Startup is a
+#                        phase, not a fault.
+#
+# Ranges [a, b] are sampled uniformly per recording with the recording's seed.
+# Fault onset/duration are in seconds of recording time.
+
+defaults:
+  duration_s: [10.0, 30.0]
+  pre_start_off_s: [0.3, 0.8]        # motor off at the start (zero-offset window)
+  modes: [dry_grinding, wet_grinding, chutney, blending]
+  speed_settings: [0, 1, 2]          # index into motor speed_settings_rpm
+  load_levels: [light, medium, heavy]
+  initial_temp_above_ambient_c: [0.0, 25.0]
+  shutdown_probability: 0.3          # end some recordings with a stop + coast-down
+  shutdown_lead_s: [2.0, 3.0]        # stop command this long before the end
+
+scenarios:
+  healthy:
+    category: normal
+    primary_condition: normal
+    description: "Startup, steady running at one speed and load, natural load noise, optional shutdown."
+    severity_levels: {none: {}}
+
+  variable_load:
+    category: normal
+    primary_condition: normal
+    description: "Normal operation with load steps and speed-knob changes."
+    load_steps: [1, 3]               # number of load-level changes
+    speed_changes: [0, 2]            # number of speed-knob changes
+    severity_levels: {none: {}}
+
+  overload:
+    category: motor_fault
+    primary_condition: overload
+    description: "Load increases above rated: current rises, speed may droop at the current limit, heating rises."
+    load_levels: [medium, heavy]
+    faults:
+      - type: overload
+        onset_s: [3.0, 8.0]
+        duration_s: null             # persists to the end
+        ramp_s: [0.5, 3.0]
+    severity_levels:
+      low:    {overload.load_factor: [1.20, 1.35]}
+      medium: {overload.load_factor: [1.35, 1.55]}
+      high:   {overload.load_factor: [1.55, 1.80]}
+
+  imbalance:
+    category: motor_fault
+    primary_condition: imbalance
+    description: "Blade/jar imbalance: 1x-rotation vibration grows (amplitude ~ w^2), with load modulation of current."
+    faults:
+      - type: imbalance
+        onset_s: [2.5, 8.0]
+        duration_s: null
+        ramp_s: [0.0, 4.0]           # 0 = sudden (e.g. blade chip), >0 = gradual
+    severity_levels:
+      low:    {imbalance.unbalance_multiplier: [2.0, 3.0]}
+      medium: {imbalance.unbalance_multiplier: [3.0, 4.5]}
+      high:   {imbalance.unbalance_multiplier: [4.5, 7.0]}
+
+  overheating:
+    category: motor_fault
+    primary_condition: overheating
+    description: "Restricted cooling (blocked vents / dust) from a warm start: gradual temperature rise."
+    duration_s: [20.0, 60.0]         # thermal effects need longer recordings
+    load_levels: [medium, heavy]
+    speed_settings: [1, 2]
+    initial_temp_above_ambient_c: [35.0, 55.0]   # motor already warm from previous use
+    faults:
+      - type: restricted_cooling
+        onset_s: [0.0, 3.0]
+        duration_s: null
+        ramp_s: [0.0, 2.0]
+    severity_levels:
+      low:    {restricted_cooling.cooling_factor: [0.55, 0.70]}
+      medium: {restricted_cooling.cooling_factor: [0.35, 0.55]}
+      high:   {restricted_cooling.cooling_factor: [0.15, 0.35]}
+
+  jar_jam:
+    category: motor_fault
+    primary_condition: jar_jam
+    description: "Sudden load step beyond the current limit: speed collapse, current at limit; the reflex simulator trips."
+    shutdown_probability: 0.0
+    duration_s: [12.0, 30.0]
+    faults:
+      - type: jam
+        onset_s: [4.0, 9.0]
+        duration_s: [1.5, 4.0]       # jam clears after this (drive may already be tripped)
+        ramp_s: [0.0, 0.05]
+    severity_levels:
+      low:    {jam.jam_torque_nm: [0.85, 1.0]}
+      medium: {jam.jam_torque_nm: [1.0, 1.2]}
+      high:   {jam.jam_torque_nm: [1.2, 1.5]}
+
+  bearing_degradation:
+    category: motor_fault
+    primary_condition: bearing_degradation
+    description: "Possible bearing-degradation SIGNATURE: periodic impacts at an assumed BPFO order exciting a resonance, rising kurtosis, extra friction."
+    duration_s: [15.0, 30.0]
+    faults:
+      - type: bearing
+        onset_s: [1.5, 5.0]
+        duration_s: null
+        ramp_s: [5.0, 15.0]          # degradation grows over the recording
+    severity_levels:
+      low:    {bearing.impact_g: [0.25, 0.5],  bearing.friction_nm: [0.002, 0.005]}
+      medium: {bearing.impact_g: [0.5, 1.0],   bearing.friction_nm: [0.005, 0.010]}
+      high:   {bearing.impact_g: [1.0, 1.8],   bearing.friction_nm: [0.010, 0.020]}
+
+  sensor_fault:
+    category: sensor_fault
+    primary_condition: normal        # the MOTOR is healthy; only the data is bad
+    description: "Data-quality failures on a healthy motor. Labelled as sensor/data faults, never as motor faults."
+    sensor_faults:
+      # One fault type is chosen per recording.
+      - {type: missing_samples, channels: [[vibration_x_g], [phase_current_a], [winding_temp_c], [rpm]], onset_s: [3.0, 8.0], duration_s: [1.0, 4.0], params: {drop_probability: [0.3, 0.9]}}
+      - {type: stuck_sensor,    channels: [[vibration_y_g], [winding_temp_c], [dc_bus_current_a], [rpm]], onset_s: [3.0, 8.0], duration_s: [2.0, 6.0]}
+      - {type: clipping,        channels: [[vibration_x_g, vibration_y_g, vibration_z_g], [phase_current_a]], onset_s: [2.0, 6.0], duration_s: [2.0, 6.0], params: {range_fraction: [0.08, 0.2]}}
+      - {type: noise_burst,     channels: [[vibration_x_g, vibration_y_g, vibration_z_g], [phase_current_a, dc_bus_current_a]], onset_s: [3.0, 8.0], duration_s: [0.3, 1.5], params: {noise_std: [0.8, 2.5]}}
+      - {type: timestamp_gap,   channels: [[all]], onset_s: [3.0, 8.0], duration_s: [0.2, 1.2]}
+      - {type: sensor_disconnect, channels: [[vibration_x_g, vibration_y_g, vibration_z_g], [winding_temp_c]], onset_s: [3.0, 8.0], duration_s: null}
+    severity_levels: {none: {}}
+
+# Combined scenarios. Enable only once the isolated scenarios are validated.
+combined_scenarios:
+  heavy_load_restricted_cooling:
+    category: motor_fault
+    primary_condition: overload
+    secondary_condition: overheating
+    description: "Moderate overload with restricted cooling from a warm start."
+    duration_s: [20.0, 60.0]
+    load_levels: [heavy]
+    initial_temp_above_ambient_c: [30.0, 50.0]
+    faults:
+      - {type: overload, onset_s: [2.0, 6.0], duration_s: null, ramp_s: [0.5, 2.0]}
+      - {type: restricted_cooling, onset_s: [0.0, 2.0], duration_s: null, ramp_s: [0.0, 1.0]}
+    severity_levels:
+      medium: {overload.load_factor: [1.2, 1.4], restricted_cooling.cooling_factor: [0.35, 0.55]}
+      high:   {overload.load_factor: [1.4, 1.6], restricted_cooling.cooling_factor: [0.2, 0.35]}
+
+  imbalance_with_noise_burst:
+    category: motor_fault
+    primary_condition: imbalance
+    duration_s: [12.0, 30.0]
+    description: "Real imbalance AND an accelerometer EMI burst: the pipeline must separate motor fault from data fault."
+    faults:
+      - {type: imbalance, onset_s: [2.0, 5.0], duration_s: null, ramp_s: [0.0, 2.0]}
+    sensor_faults:
+      - {type: noise_burst, channels: [[vibration_x_g, vibration_y_g, vibration_z_g]], onset_s: [6.0, 9.0], duration_s: [0.3, 1.0], params: {noise_std: [0.8, 2.0]}}
+    severity_levels:
+      medium: {imbalance.unbalance_multiplier: [3.0, 4.5]}

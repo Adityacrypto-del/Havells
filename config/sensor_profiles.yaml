@@ -1,0 +1,116 @@
+# Sensor definitions for the SYNTHETIC data contract.
+#
+# Every signal has an explicit unit, sample rate, valid range, noise model and a
+# `source` that says exactly where it is measured. Mains and DC-bus quantities are
+# separate signals; phase current, DC-bus current and mains current are separate
+# signals. Values are assumptions modelled on the README's suggested hardware
+# (MEMS 3-axis accelerometer, shunt/Hall current sensing, NTC thermistors,
+# Hall-derived RPM) and must be replaced by real datasheet values.
+
+profiles:
+  default_v1:
+    verified: false
+    groups:
+      # High-rate waveform group. 3200 Hz matches the README's suggested
+      # accelerometer ODR: it covers 1x-4x rotation harmonics at up to ~22,000 RPM
+      # (Nyquist 1600 Hz) but NOT the upper bearing-defect bands. Phase current at
+      # this rate resolves only the electrical fundamental (README suggests >= 10 kHz
+      # for full motor-current signature analysis).
+      fast:
+        rate_hz: 3200
+        signals:
+          vibration_x_g:
+            unit: g
+            source: "MEMS accelerometer on bearing housing, X (radial)"
+            range: [-8.0, 8.0]
+            noise_std: 0.004
+            resolution: 0.0039          # 12-bit over +/-8 g
+            bias_sigma: 0.02            # per-motor zero offset
+          vibration_y_g:
+            unit: g
+            source: "MEMS accelerometer on bearing housing, Y (radial)"
+            range: [-8.0, 8.0]
+            noise_std: 0.004
+            resolution: 0.0039
+            bias_sigma: 0.02
+          vibration_z_g:
+            unit: g
+            source: "MEMS accelerometer on bearing housing, Z (axial, gravity axis: reads ~+1 g at rest)"
+            range: [-8.0, 8.0]
+            noise_std: 0.004
+            resolution: 0.0039
+            bias_sigma: 0.02
+            gravity_g: 1.0
+          phase_current_a:
+            unit: A
+            source: "Instantaneous motor phase-U current, inverter-side shunt/Hall sensor"
+            range: [-12.0, 12.0]
+            noise_std: 0.03
+            resolution: 0.012           # 11-bit over +/-12 A
+            bias_sigma: 0.01
+      # Slow / controller-rate group. Signals slower than the group rate are
+      # sample-and-hold between their own updates (e.g. temperature at 10 Hz).
+      slow:
+        rate_hz: 100
+        signals:
+          rpm:
+            unit: rpm
+            source: "Actual rotor speed derived from BLDC Hall-sensor commutation period"
+            range: [0.0, 30000.0]
+            noise_std: 25.0
+            resolution: 1.0
+          target_rpm:
+            unit: rpm
+            source: "Speed command from the controller / speed knob (not a sensor)"
+            range: [0.0, 30000.0]
+            noise_std: 0.0
+            resolution: 1.0
+          dc_bus_voltage_v:
+            unit: V
+            source: "DC-bus voltage after rectifier, resistive divider + ADC, 10 ms average"
+            range: [0.0, 450.0]
+            noise_std: 0.8
+            resolution: 0.1
+          dc_bus_current_a:
+            unit: A
+            source: "DC-bus current shunt (inverter input), 10 ms average"
+            range: [0.0, 15.0]
+            noise_std: 0.02
+            resolution: 0.005
+            bias_sigma: 0.01
+          phase_current_rms_a:
+            unit: A
+            source: "Motor phase current RMS over the last 10 ms, from the inverter's phase-current sensing"
+            range: [0.0, 12.0]
+            noise_std: 0.02
+            resolution: 0.005
+          mains_voltage_v:
+            unit: V
+            source: "Mains input voltage, true RMS over the last 50 Hz cycle"
+            range: [0.0, 300.0]
+            noise_std: 0.5
+            resolution: 0.1
+          mains_current_a:
+            unit: A
+            source: "Mains input current, true RMS over the last 50 Hz cycle"
+            range: [0.0, 15.0]
+            noise_std: 0.02
+            resolution: 0.005
+          winding_temp_c:
+            unit: degC
+            source: "NTC thermistor near the stator winding"
+            rate_hz: 10
+            lag_s: 2.0                  # thermal contact lag of the NTC
+            range: [-20.0, 150.0]
+            noise_std: 0.15
+            resolution: 0.1
+            bias_sigma: 0.5
+          controller_temp_c:
+            unit: degC
+            source: "NTC thermistor on the inverter heatsink"
+            rate_hz: 10
+            lag_s: 1.5
+            range: [-20.0, 150.0]
+            noise_std: 0.15
+            resolution: 0.1
+            bias_sigma: 0.5

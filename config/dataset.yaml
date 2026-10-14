@@ -1,0 +1,40 @@
+# Offline dataset generation settings.
+# Run:  python -m havells_monitor.synthetic_data.dataset_generator --config config/dataset.yaml
+
+output_dir: datasets/synthetic_v1
+seed: 1234                      # master seed; every recording gets a derived seed
+motor_profile_file: config/motor_profiles.yaml
+sensor_profile_file: config/sensor_profiles.yaml
+sensor_profile: default_v1
+scenario_file: config/scenario_profiles.yaml
+safety_rules_file: config/safety_rules.yaml
+
+recordings_per_scenario: 50     # README target: 50-100 per scenario
+recordings_per_scenario_override:
+  sensor_fault: 60              # 6 fault types -> ~10 each
+include_combined: true
+recordings_per_combined_scenario: 20
+
+# Run the independent reflex-rule simulator while generating, so jam/overheat
+# recordings contain the configured SIMULATED stop. The trip time is stored as an
+# outcome (`simulated_trip_s`), not as a ground-truth label.
+apply_reflex_safety: true
+
+storage:
+  slow_format: csv.gz           # sensor_samples/<run_id>_slow.csv.gz
+  fast_format: parquet          # sensor_samples/<run_id>_fast.parquet (csv.gz fallback)
+  save_fast_waveforms: true
+
+# Train/validation/test split is assigned per MOTOR before any windowing.
+split:
+  by: motor_id
+  fractions: {train: 0.6, validation: 0.2, test: 0.2}
+
+# Window-level features, computed AFTER the split assignment (no window spans runs).
+features:
+  enabled: true
+  window_s: 0.5
+  hop_s: 0.25
+  label_overlap_fraction: 0.5   # a window gets a fault label if >= 50% inside the fault interval
+
+workers: 0                      # 0 = os.cpu_count() - 1 processes; 1 = serial

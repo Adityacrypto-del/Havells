@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "havells-backend",
+      "runtimeExecutable": "C:\\Users\\97150\\havells_data\\.venv\\Scripts\\python.exe",
+      "runtimeArgs": ["-m", "havells_monitor.backend", "--port", "8020"],
+      "port": 8020
+    }
+  ]
+}
