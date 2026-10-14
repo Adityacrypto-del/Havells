@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, Bell, Building2, Copy, KeyRound, MapPin, OctagonX, PhoneCall, ShieldCheck, Zap } from 'lucide-react';
 import { api, ApiError, causeLabel, fmtTime, SEVERITY_STYLE, type EventResult, type Incident, type User } from '../lib/api';
 import { useAuth } from '../hooks/useAuth';
 import { href } from '../hooks/useRoute';
 import IncidentTimeline from './IncidentTimeline';
-import VoiceAssistant from './VoiceAssistant';
 
 const POLL_MS = 10_000;
+// the ElevenLabs SDK is large; load it only on this page
+const VoiceAssistant = lazy(() => import('./VoiceAssistant'));
 
 const card = 'rounded-3xl border border-black/10 bg-white p-5 sm:p-6';
 const h2 = 'flex items-center gap-2 text-sm font-semibold uppercase tracking-[0.14em]';
@@ -224,7 +225,9 @@ export default function CustomerDashboard() {
               <Zap aria-hidden className="h-4 w-4 text-[#E31E24]" /> Voice assistant
             </h2>
             <p className="mb-4 mt-3 text-sm opacity-75">Ask about an alert, what to do next, or book a visit. It already knows your open issue and service centre.</p>
-            <VoiceAssistant />
+            <Suspense fallback={<p className="text-sm opacity-60">Loading assistant…</p>}>
+              <VoiceAssistant />
+            </Suspense>
           </div>
         </div>
 

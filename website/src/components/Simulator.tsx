@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertOctagon,
   Check,
@@ -36,6 +36,9 @@ import {
 import { useRaf } from '../hooks/useRaf';
 import { useReveal } from '../hooks/useReveal';
 import { useReducedMotion } from '../hooks/useReducedMotion';
+import { useAuth } from '../hooks/useAuth';
+import { href } from '../hooks/useRoute';
+import { api, ApiError, type EventResult } from '../lib/api';
 import Gauge from './Gauge';
 import Scope from './Scope';
 import RootCauseGraph from './RootCauseGraph';
@@ -71,6 +74,10 @@ export default function Simulator() {
   const [, setFrame] = useState(0);
   const [hitl, setHitl] = useState<Hitl>(null);
   const [editText, setEditText] = useState('');
+  const { user } = useAuth();
+  const [report, setReport] = useState(false);
+  const [reportMsg, setReportMsg] = useState<string | null>(null);
+  const reported = useRef<string>('');
 
   const advance = useCallback((dt: number) => {
     const s = sim.current;
@@ -118,6 +125,29 @@ export default function Simulator() {
 
   // ------- derived display values -------
   const sev = s.severity;
+
+  // "Report to my account": send each new severity level to the backend as a simulated device event
+  const reportCause = tripped ? s.trip!.rule : diag.top?.root ?? 'unknown';
+  useEffect(() => {
+    if (!report || user?.role !== 'customer' || sev < 0) return;
+    const key = `${s.scenario}|${sev}|${reportCause}`;
+    if (reported.current === key) return;
+    reported.current = key;
+    const KINDS = ['info', 'warning', 'critical', 'stop'] as const;
+    const kind = KINDS[sev as 0 | 1 | 2 | 3];
+    api<EventResult>('/customer/simulate', {
+      body: { kind, cause: reportCause, confidence: diag.top?.confidence, evidence: evidenceSentence(diag) },
+    })
+      .then(r => {
+        const d = r.decision;
+        setReportMsg(
+          [`Reported ${kind}`, d.showPopup && 'popup', d.notifyHavells && 'Havells notified', r.call ? `call ${r.call.mode === 'dry-run' ? '(dry run)' : 'placed'}` : d.callSkipped && `no call: ${d.callSkipped}`]
+            .filter(Boolean)
+            .join(' · '),
+        );
+      })
+      .catch(e => setReportMsg(e instanceof ApiError ? e.message : 'Report failed'));
+  }, [report, user, sev, s.scenario, reportCause]); // eslint-disable-line react-hooks/exhaustive-deps
   const sevLabel = sev >= 0 ? SEVERITY[sev].level : 'Normal';
   const top = diag.top;
   const confPct = top ? Math.round(top.confidence * 100) : 0;
@@ -162,12 +192,27 @@ export default function Simulator() {
       <div ref={panelRef} className="rounded-[28px] bg-[#111114] p-3 text-[#F6F4EF] shadow-2xl sm:p-6">
         <div className="mb-4 flex flex-wrap items-center gap-2 border-b border-white/10 pb-4">
           <SimBadge className="text-[#FF8A8E]" />
+          {user?.role === 'customer' ? (
+            <label className="flex items-center gap-2 rounded-full border border-white/15 px-3 py-1 text-xs">
+              <input type="checkbox" checked={report} onChange={e => { setReport(e.target.checked); reported.current = ''; }} className="h-3.5 w-3.5 accent-[#E31E24]" />
+              Report to my account
+            </label>
+          ) : (
+            <a href={href('/login')} className="rounded-full border border-white/15 px-3 py-1 text-xs opacity-70 hover:opacity-100">
+              Log in to send alerts to your account
+            </a>
+          )}
           <CalibrateBadge label="thresholds are starting values" />
           <span className="ml-auto font-mono text-xs opacity-60">
             sim t = {s.t.toFixed(1)} s{(s.scenario === 'vent' || s.scenario === 'bearing') && ' · time-compressed'}
           </span>
         </div>
 
+        {report && reportMsg && (
+          <p className="-mt-2 mb-4 rounded-xl bg-white/[0.06] px-3 py-2 font-mono text-[11px]" aria-live="polite">
+            {reportMsg} · <a href={href('/customer')} className="underline">open my dashboard</a>
+          </p>
+        )}
         <p className="sr-only" aria-live="polite">
           {status}
         </p>
