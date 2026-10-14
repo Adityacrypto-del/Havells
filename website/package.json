@@ -5,7 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "server": "node --env-file-if-exists=server/.env --watch server/index.ts",
+    "seed": "node --env-file-if-exists=server/.env server/seed.ts",
+    "test": "node --test server/policy.test.ts",
     "build": "tsc -b && vite build",
+    "start": "NODE_ENV=production node --env-file-if-exists=server/.env server/index.ts",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -15,6 +19,7 @@
     "react-dom": "18.3.1"
   },
   "devDependencies": {
+    "@types/node": "22.15.0",
     "@types/react": "18.3.12",
     "@types/react-dom": "18.3.1",
     "@vitejs/plugin-react": "4.3.4",
@@ -23,5 +28,8 @@
     "tailwindcss": "3.4.17",
     "typescript": "5.6.3",
     "vite": "5.4.11"
+  },
+  "engines": {
+    "node": ">=23.6"
   }
 }

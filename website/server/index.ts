@@ -1,0 +1,450 @@
+/**
+ * Havells predictive-safety API. Plain node:http, node:sqlite, node:crypto (Node >= 23.6).
+ * Run: npm run server   (dev, with Vite proxying /api)   or   npm start   (serves dist/ too)
+ */
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { readFile, stat } from 'node:fs/promises';
+import { extname, join, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { db } from './db.ts';
+import {
+  clearLoginFailures,
+  createSession,
+  destroySession,
+  hashPassword,
+  loginBlocked,
+  randomToken,
+  recordLoginFailure,
+  sha256,
+  userIdForSession,
+  verifyPassword,
+} from './auth.ts';
+import { assignCenter, reassignUnassigned, type Center } from './locality.ts';
+import { callCustomer, handleEvent, log, ticketId, type DeviceEvent } from './incidents.ts';
+import { AGENT_ID, callsConfigured, conversationToken } from './callAgent.ts';
+import { describe, type EventKind } from './policy.ts';
+
+const PORT = Number(process.env.PORT ?? 8787);
+const DIST = fileURLToPath(new URL('../dist/', import.meta.url));
+const SECURE_COOKIE = process.env.NODE_ENV === 'production';
+
+// ---------------------------------------------------------------------------
+// helpers
+// ---------------------------------------------------------------------------
+
+class HttpError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+const bad = (msg: string) => new HttpError(400, msg);
+
+function send(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers });
+  res.end(JSON.stringify(body));
+}
+
+async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
+  if (!(req.headers['content-type'] ?? '').includes('application/json')) throw new HttpError(415, 'Expected application/json');
+  let size = 0;
+  const chunks: Buffer[] = [];
+  for await (const c of req) {
+    size += (c as Buffer).length;
+    if (size > 100_000) throw new HttpError(413, 'Body too large');
+    chunks.push(c as Buffer);
+  }
+  try {
+    const v = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+    if (typeof v !== 'object' || v === null || Array.isArray(v)) throw new Error();
+    return v;
+  } catch {
+    throw bad('Invalid JSON');
+  }
+}
+
+const cookies = (req: IncomingMessage) =>
+  Object.fromEntries((req.headers.cookie ?? '').split(';').map(c => c.trim().split('=').map(decodeURIComponent)).filter(p => p[0]));
+
+const sessionCookie = (token: string, maxAge: number) =>
+  `sid=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${SECURE_COOKIE ? '; Secure' : ''}`;
+
+const str = (v: unknown, field: string, { min = 1, max = 200 } = {}) => {
+  if (typeof v !== 'string') throw bad(`${field} is required`);
+  const s = v.trim();
+  if (s.length < min) throw bad(`${field} is required`);
+  if (s.length > max) throw bad(`${field} is too long`);
+  return s;
+};
+const optStr = (v: unknown, field: string, max = 200) => (v === undefined || v === null || v === '' ? null : str(v, field, { max }));
+const email = (v: unknown) => {
+  const s = str(v, 'Email', { max: 254 }).toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)) throw bad('Enter a valid email');
+  return s;
+};
+const phone = (v: unknown) => {
+  const s = str(v, 'Phone', { max: 20 }).replace(/[\s-]/g, '');
+  if (!/^\+[1-9]\d{7,14}$/.test(s)) throw bad('Phone must be in international format, e.g. +919812345678');
+  return s;
+};
+const pincode = (v: unknown) => {
+  const s = str(v, 'PIN code', { max: 6 });
+  if (!/^[1-9]\d{5}$/.test(s)) throw bad('PIN code must be 6 digits');
+  return s;
+};
+const password = (v: unknown) => {
+  if (typeof v !== 'string' || v.length < 8) throw bad('Password must be at least 8 characters');
+  if (v.length > 200) throw bad('Password is too long');
+  return v;
+};
+const coord = (v: unknown, lo: number, hi: number) => (typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi ? v : null);
+
+interface User {
+  id: number;
+  role: 'customer' | 'service';
+  name: string;
+  email: string;
+  phone: string;
+  center_id: number | null;
+}
+
+function currentUser(req: IncomingMessage): User | null {
+  const id = userIdForSession(cookies(req).sid);
+  if (!id) return null;
+  return (db.prepare('SELECT id, role, name, email, phone, center_id FROM users WHERE id = ?').get(id) as unknown as User) ?? null;
+}
+function requireUser(req: IncomingMessage, role?: User['role']): User {
+  const u = currentUser(req);
+  if (!u) throw new HttpError(401, 'Please log in');
+  if (role && u.role !== role) throw new HttpError(403, 'Not allowed for this account type');
+  return u;
+}
+
+function profile(u: User) {
+  if (u.role === 'customer') {
+    const p = db
+      .prepare(
+        `SELECT p.address, p.city, p.state, p.pincode, p.lat, p.lng, p.device_serial, p.consent_calls, p.assignment_match,
+                (p.device_key_hash IS NOT NULL) AS has_device_key,
+                c.id AS center_id, c.name AS center_name, c.city AS center_city, c.phone AS center_phone
+         FROM customer_profiles p LEFT JOIN service_centers c ON c.id = p.assigned_center_id WHERE p.user_id = ?`,
+      )
+      .get(u.id) as Record<string, unknown>;
+    return { ...u, profile: p };
+  }
+  const c = db.prepare('SELECT id, name, city, state, phone, pincodes FROM service_centers WHERE id = ?').get(u.center_id);
+  return { ...u, center: c };
+}
+
+const EVENT_KINDS: EventKind[] = ['info', 'warning', 'critical', 'stop'];
+function parseEvent(b: Record<string, unknown>, source: DeviceEvent['source']): DeviceEvent {
+  if (!EVENT_KINDS.includes(b.kind as EventKind)) throw bad('kind must be one of info, warning, critical, stop');
+  const confidence = typeof b.confidence === 'number' && b.confidence >= 0 && b.confidence <= 1 ? b.confidence : undefined;
+  return { kind: b.kind as EventKind, cause: str(b.cause, 'cause', { max: 60 }), confidence, evidence: optStr(b.evidence, 'evidence', 500) ?? undefined, source };
+}
+
+function incidentsFor(where: string, ...params: (string | number)[]) {
+  const rows = db
+    .prepare(
+      `SELECT i.*, u.name AS customer_name, u.phone AS customer_phone, u.email AS customer_email,
+              p.address, p.city, p.pincode, p.lat, p.lng, p.device_serial, c.name AS center_name
+       FROM incidents i JOIN users u ON u.id = i.customer_id JOIN customer_profiles p ON p.user_id = i.customer_id
+       LEFT JOIN service_centers c ON c.id = i.center_id
+       WHERE ${where} ORDER BY (i.status = 'resolved'), i.updated_at DESC LIMIT 200`,
+    )
+    .all(...params) as Record<string, unknown>[];
+  const logStmt = db.prepare('SELECT actor, action, detail, created_at FROM incident_log WHERE incident_id = ? ORDER BY id');
+  return rows.map(r => ({
+    ...r,
+    ticket: ticketId(r.id as number),
+    message: describe(String(r.cause), r.motor_stopped ? 'stop' : 'warning'),
+    log: logStmt.all(r.id as number),
+  }));
+}
+
+function ownIncident(id: number, where: string, param: number) {
+  const row = db.prepare(`SELECT * FROM incidents WHERE id = ? AND ${where}`).get(id, param);
+  if (!row) throw new HttpError(404, 'Incident not found');
+  return row as Record<string, unknown>;
+}
+
+// ---------------------------------------------------------------------------
+// routes
+// ---------------------------------------------------------------------------
+
+type Handler = (req: IncomingMessage, res: ServerResponse, params: string[]) => Promise<void> | void;
+const routes: [string, RegExp, Handler][] = [];
+const route = (method: string, path: string, h: Handler) => routes.push([method, new RegExp(`^${path.replace(/:\w+/g, '(\\d+)')}$`), h]);
+
+route('GET', '/api/health', (_q, res) => send(res, 200, { ok: true, callsConfigured: callsConfigured(), agentId: AGENT_ID }));
+
+// public: which centre serves a PIN code (signup preview)
+route('GET', '/api/centers/lookup', (req, res) => {
+  const url = new URL(req.url!, 'http://x');
+  const pin = url.searchParams.get('pincode') ?? '';
+  const city = url.searchParams.get('city') ?? '';
+  if (!/^[1-9]\d{5}$/.test(pin)) return send(res, 200, { center: null });
+  const a = assignCenter(pin, city);
+  send(res, 200, { center: a ? { name: a.center.name, city: a.center.city, phone: a.center.phone } : null, match: a?.match ?? null });
+});
+
+route('POST', '/api/auth/signup', async (req, res) => {
+  const b = await readJson(req);
+  const role = b.role === 'service' ? 'service' : b.role === 'customer' ? 'customer' : null;
+  if (!role) throw bad('Choose customer or service team');
+  const name = str(b.name, 'Name', { max: 100 });
+  const mail = email(b.email);
+  const ph = phone(b.phone);
+  const pwHash = await hashPassword(password(b.password));
+  if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(mail)) throw new HttpError(409, 'An account with this email already exists');
+
+  let userId: number;
+  if (role === 'customer') {
+    const loc = (b.location ?? {}) as Record<string, unknown>;
+    const address = str(loc.address, 'Address', { max: 300 });
+    const city = str(loc.city, 'City', { max: 80 });
+    const state = str(loc.state, 'State', { max: 80 });
+    const pin = pincode(loc.pincode);
+    const lat = coord(loc.lat, -90, 90);
+    const lng = coord(loc.lng, -180, 180);
+    const serial = optStr(b.deviceSerial, 'Device serial', 60);
+    const consent = b.consentCalls === true ? 1 : 0;
+    const a = assignCenter(pin, city);
+
+    db.exec('BEGIN');
+    try {
+      userId = Number(db.prepare('INSERT INTO users (role, name, email, phone, password_hash) VALUES (?, ?, ?, ?, ?)').run('customer', name, mail, ph, pwHash).lastInsertRowid);
+      db.prepare(
+        `INSERT INTO customer_profiles (user_id, address, city, state, pincode, lat, lng, device_serial, consent_calls, assigned_center_id, assignment_match)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(userId, address, city, state, pin, lat, lng, serial, consent, a?.center.id ?? null, a?.match ?? null);
+      db.exec('COMMIT');
+    } catch (e) {
+      db.exec('ROLLBACK');
+      throw e;
+    }
+  } else {
+    const required = process.env.SERVICE_SIGNUP_CODE;
+    if (!required) throw new HttpError(403, 'Service-team signup is disabled. Set SERVICE_SIGNUP_CODE on the server.');
+    if (b.inviteCode !== required) throw new HttpError(403, 'Invalid Havells service invite code');
+    const c = (b.center ?? {}) as Record<string, unknown>;
+    const cname = str(c.name, 'Service centre name', { max: 120 });
+    const ccity = str(c.city, 'Centre city', { max: 80 });
+    const cstate = str(c.state, 'Centre state', { max: 80 });
+    const cphone = phone(c.phone);
+    const pins = String(c.pincodes ?? '')
+      .split(/[\s,]+/)
+      .filter(Boolean);
+    if (!pins.length) throw bad('List at least one PIN code your centre serves');
+    for (const p of pins) pincode(p);
+
+    db.exec('BEGIN');
+    try {
+      const existing = db.prepare('SELECT * FROM service_centers WHERE name = ? AND city = ?').get(cname, ccity) as Center | undefined;
+      let centerId: number;
+      if (existing) {
+        centerId = existing.id;
+        const merged = [...new Set([...existing.pincodes.split(','), ...pins])].join(',');
+        db.prepare('UPDATE service_centers SET pincodes = ? WHERE id = ?').run(merged, centerId);
+      } else {
+        centerId = Number(db.prepare('INSERT INTO service_centers (name, city, state, phone, pincodes) VALUES (?, ?, ?, ?, ?)').run(cname, ccity, cstate, cphone, pins.join(',')).lastInsertRowid);
+      }
+      userId = Number(db.prepare('INSERT INTO users (role, name, email, phone, password_hash, center_id) VALUES (?, ?, ?, ?, ?, ?)').run('service', name, mail, ph, pwHash, centerId).lastInsertRowid);
+      db.exec('COMMIT');
+    } catch (e) {
+      db.exec('ROLLBACK');
+      throw e;
+    }
+    reassignUnassigned();
+  }
+
+  const s = createSession(userId);
+  const u = db.prepare('SELECT id, role, name, email, phone, center_id FROM users WHERE id = ?').get(userId) as unknown as User;
+  send(res, 201, { user: profile(u) }, { 'Set-Cookie': sessionCookie(s.token, s.maxAge) });
+});
+
+route('POST', '/api/auth/login', async (req, res) => {
+  const b = await readJson(req);
+  const mail = email(b.email);
+  if (loginBlocked(mail)) throw new HttpError(429, 'Too many attempts. Try again in 15 minutes.');
+  const row = db.prepare('SELECT id, role, name, email, phone, center_id, password_hash FROM users WHERE email = ?').get(mail) as
+    | (User & { password_hash: string })
+    | undefined;
+  const ok = row && typeof b.password === 'string' && (await verifyPassword(b.password, row.password_hash));
+  if (!row || !ok) {
+    recordLoginFailure(mail);
+    throw new HttpError(401, 'Email or password is incorrect');
+  }
+  if (b.role && b.role !== row.role) throw new HttpError(403, row.role === 'service' ? 'This is a service-team account. Use the Havells service tab.' : 'This is a customer account. Use the customer tab.');
+  clearLoginFailures(mail);
+  const s = createSession(row.id);
+  const { password_hash: _ph, ...u } = row;
+  send(res, 200, { user: profile(u) }, { 'Set-Cookie': sessionCookie(s.token, s.maxAge) });
+});
+
+route('POST', '/api/auth/logout', (req, res) => {
+  destroySession(cookies(req).sid);
+  send(res, 200, { ok: true }, { 'Set-Cookie': sessionCookie('', 0) });
+});
+
+route('GET', '/api/me', (req, res) => {
+  const u = currentUser(req);
+  send(res, 200, { user: u ? profile(u) : null, callsConfigured: callsConfigured() });
+});
+
+// ---- customer ----
+route('GET', '/api/customer/incidents', (req, res) => {
+  const u = requireUser(req, 'customer');
+  send(res, 200, { incidents: incidentsFor('i.customer_id = ?', u.id) });
+});
+
+route('POST', '/api/customer/incidents/:id/ack', (req, res, [id]) => {
+  const u = requireUser(req, 'customer');
+  ownIncident(Number(id), 'customer_id = ?', u.id);
+  db.prepare("UPDATE incidents SET popup_acked_at = datetime('now') WHERE id = ?").run(Number(id));
+  log(Number(id), `customer:${u.id}`, 'popup-acknowledged');
+  send(res, 200, { ok: true });
+});
+
+route('POST', '/api/customer/simulate', async (req, res) => {
+  const u = requireUser(req, 'customer');
+  const ev = parseEvent(await readJson(req), 'simulator');
+  send(res, 200, await handleEvent(u.id, ev));
+});
+
+route('POST', '/api/customer/device-key', (req, res) => {
+  const u = requireUser(req, 'customer');
+  const key = `dk_${randomToken(24)}`;
+  db.prepare('UPDATE customer_profiles SET device_key_hash = ? WHERE user_id = ?').run(sha256(key), u.id);
+  send(res, 200, { deviceKey: key });
+});
+
+route('PATCH', '/api/customer/profile', async (req, res) => {
+  const u = requireUser(req, 'customer');
+  const b = await readJson(req);
+  if (b.phone !== undefined) db.prepare('UPDATE users SET phone = ? WHERE id = ?').run(phone(b.phone), u.id);
+  if (typeof b.consentCalls === 'boolean') db.prepare('UPDATE customer_profiles SET consent_calls = ? WHERE user_id = ?').run(b.consentCalls ? 1 : 0, u.id);
+  const fresh = db.prepare('SELECT id, role, name, email, phone, center_id FROM users WHERE id = ?').get(u.id) as unknown as User;
+  send(res, 200, { user: profile(fresh) });
+});
+
+route('GET', '/api/agent/session', async (req, res) => {
+  const u = requireUser(req);
+  const token = await conversationToken().catch(() => null);
+  const open = u.role === 'customer'
+    ? (db.prepare("SELECT cause, severity, motor_stopped, id FROM incidents WHERE customer_id = ? AND status != 'resolved' ORDER BY updated_at DESC LIMIT 1").get(u.id) as
+        | { cause: string; severity: string; motor_stopped: number; id: number }
+        | undefined)
+    : undefined;
+  const center = u.role === 'customer'
+    ? (db.prepare('SELECT c.name, c.phone FROM customer_profiles p LEFT JOIN service_centers c ON c.id = p.assigned_center_id WHERE p.user_id = ?').get(u.id) as { name: string | null; phone: string | null })
+    : null;
+  const text = open ? describe(open.cause, open.motor_stopped ? 'stop' : 'warning') : null;
+  send(res, 200, {
+    agentId: AGENT_ID,
+    conversationToken: token,
+    dynamicVariables: {
+      customer_name: u.name.split(' ')[0],
+      severity: open?.severity ?? 'none',
+      issue_title: text?.title ?? 'no open issue',
+      what_to_do: text?.whatToDo ?? '',
+      motor_stopped: open?.motor_stopped ? 'yes' : 'no',
+      service_center_name: center?.name ?? 'Havells customer care',
+      service_center_phone: center?.phone ?? '',
+      ticket_id: open ? ticketId(open.id) : '',
+      call_reason: 'Customer opened the assistant',
+    },
+  });
+});
+
+// ---- real device (or bridge) reporting with its device key ----
+route('POST', '/api/device/events', async (req, res) => {
+  const key = req.headers['x-device-key'];
+  if (typeof key !== 'string') throw new HttpError(401, 'Missing X-Device-Key');
+  const row = db.prepare('SELECT user_id FROM customer_profiles WHERE device_key_hash = ?').get(sha256(key)) as { user_id: number } | undefined;
+  if (!row) throw new HttpError(401, 'Unknown device key');
+  const ev = parseEvent(await readJson(req), 'device');
+  send(res, 200, await handleEvent(row.user_id, ev));
+});
+
+// ---- Havells service team ----
+route('GET', '/api/service/incidents', (req, res) => {
+  const u = requireUser(req, 'service');
+  const url = new URL(req.url!, 'http://x');
+  const all = url.searchParams.get('include') === 'early';
+  send(res, 200, { incidents: incidentsFor(`i.center_id = ?${all ? '' : ' AND i.havells_notified = 1'}`, u.center_id ?? -1) });
+});
+
+const serviceAction = (action: 'ack' | 'schedule' | 'resolve' | 'call'): Handler => async (req, res, [idStr]) => {
+  const u = requireUser(req, 'service');
+  const id = Number(idStr);
+  ownIncident(id, 'center_id = ?', u.center_id ?? -1);
+  const actor = `service:${u.id}`;
+  if (action === 'ack') {
+    db.prepare("UPDATE incidents SET status = 'acknowledged', updated_at = datetime('now') WHERE id = ? AND status = 'open'").run(id);
+    log(id, actor, 'acknowledged', u.name);
+  } else if (action === 'schedule') {
+    const b = await readJson(req);
+    const when = str(b.visitAt, 'Visit time', { max: 40 });
+    if (Number.isNaN(Date.parse(when))) throw bad('Visit time is not a valid date');
+    db.prepare("UPDATE incidents SET status = 'scheduled', visit_at = ?, updated_at = datetime('now') WHERE id = ?").run(when, id);
+    log(id, actor, 'visit-scheduled', `${when} by ${u.name}`);
+  } else if (action === 'resolve') {
+    const b = await readJson(req);
+    const note = str(b.resolution, 'Resolution note', { max: 1000 });
+    db.prepare("UPDATE incidents SET status = 'resolved', resolution = ?, updated_at = datetime('now') WHERE id = ?").run(note, id);
+    log(id, actor, 'resolved', `${note} (outcome feeds training data)`);
+  } else {
+    const r = await callCustomer(id, `Manual call by ${u.name}`, undefined, actor);
+    return send(res, 200, { call: r });
+  }
+  send(res, 200, { ok: true });
+};
+route('POST', '/api/service/incidents/:id/ack', serviceAction('ack'));
+route('POST', '/api/service/incidents/:id/schedule', serviceAction('schedule'));
+route('POST', '/api/service/incidents/:id/resolve', serviceAction('resolve'));
+route('POST', '/api/service/incidents/:id/call', serviceAction('call'));
+
+// ---------------------------------------------------------------------------
+// static files (production build) + server
+// ---------------------------------------------------------------------------
+
+const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json' };
+
+async function serveStatic(req: IncomingMessage, res: ServerResponse) {
+  const path = decodeURIComponent(new URL(req.url!, 'http://x').pathname);
+  let file = normalize(join(DIST, path));
+  if (!file.startsWith(DIST)) return send(res, 404, { error: 'Not found' });
+  try {
+    if ((await stat(file)).isDirectory()) file = join(file, 'index.html');
+  } catch {
+    file = join(DIST, 'index.html');
+  }
+  try {
+    const data = await readFile(file);
+    res.writeHead(200, { 'Content-Type': MIME[extname(file)] ?? 'application/octet-stream' });
+    res.end(data);
+  } catch {
+    send(res, 404, { error: 'Not found. Run `npm run build` first, or use `npm run dev` for the frontend.' });
+  }
+}
+
+createServer(async (req, res) => {
+  const path = new URL(req.url ?? '/', 'http://x').pathname;
+  try {
+    if (!path.startsWith('/api/')) {
+      if (req.method === 'GET' || req.method === 'HEAD') return await serveStatic(req, res);
+      return send(res, 405, { error: 'Method not allowed' });
+    }
+    for (const [method, re, h] of routes) {
+      const m = path.match(re);
+      if (m && method === req.method) return await h(req, res, m.slice(1));
+    }
+    send(res, 404, { error: 'Not found' });
+  } catch (e) {
+    if (e instanceof HttpError) return send(res, e.status, { error: e.message });
+    console.error(e);
+    send(res, 500, { error: 'Server error' });
+  }
+}).listen(PORT, () => {
+  console.log(`Havells API on http://localhost:${PORT}  ·  calls: ${callsConfigured() ? 'LIVE (ElevenLabs + Twilio)' : 'DRY-RUN'}`);
+});
