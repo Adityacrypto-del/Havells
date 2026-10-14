@@ -1,5 +1,4 @@
 import type { CSSProperties } from 'react';
-import StageArt from './StageArt';
 import type { Stage } from './Hero';
 
 type Role = 'center' | 'left' | 'right' | 'back';
@@ -9,31 +8,18 @@ const EASE = 'cubic-bezier(0.4,0,0.2,1)';
 function roleStyle(role: Role, m: boolean): CSSProperties {
   switch (role) {
     case 'center':
-      return { left: '50%', height: m ? '60%' : '92%', bottom: m ? '22%' : 0, transform: `translateX(-50%) scale(${m ? 1.25 : 1.68})`, filter: 'blur(0px)', opacity: 1, zIndex: 20 };
+      return { left: '50%', height: m ? '40%' : '60%', bottom: m ? '30%' : '17%', filter: 'blur(0px)', opacity: 1, zIndex: 20 };
     case 'left':
-      return { left: m ? '20%' : '30%', height: m ? '16%' : '28%', bottom: m ? '32%' : '12%', transform: 'translateX(-50%) scale(1)', filter: 'blur(2px)', opacity: 0.85, zIndex: 10 };
+      return { left: m ? '10%' : '20%', height: m ? '15%' : '26%', bottom: m ? '42%' : '32%', filter: 'blur(2px)', opacity: 0.75, zIndex: 10 };
     case 'right':
-      return { left: m ? '80%' : '70%', height: m ? '16%' : '28%', bottom: m ? '32%' : '12%', transform: 'translateX(-50%) scale(1)', filter: 'blur(2px)', opacity: 0.85, zIndex: 10 };
+      return { left: m ? '90%' : '80%', height: m ? '15%' : '26%', bottom: m ? '42%' : '32%', filter: 'blur(2px)', opacity: 0.75, zIndex: 10 };
     case 'back':
-      return { left: '50%', height: m ? '13%' : '22%', bottom: m ? '32%' : '12%', transform: 'translateX(-50%) scale(1)', filter: 'blur(4px)', opacity: 1, zIndex: 5 };
+      return { left: '50%', height: m ? '12%' : '18%', bottom: m ? '45%' : '36%', filter: 'blur(4px)', opacity: 0.35, zIndex: 5 };
   }
 }
 
-export default function StageCarousel({
-  stages,
-  activeIndex,
-  stageProgress,
-  isMobile,
-  reduced,
-  fg,
-}: {
-  stages: Stage[];
-  activeIndex: number;
-  stageProgress: number;
-  isMobile: boolean;
-  reduced: boolean;
-  fg: string;
-}) {
+/** Four items on a ring: the active stage in the middle, its neighbours left and right. */
+export default function StageCarousel({ stages, activeIndex, isMobile }: { stages: Stage[]; activeIndex: number; isMobile: boolean }) {
   const n = stages.length;
   const roleOf = (i: number): Role => {
     if (i === activeIndex) return 'center';
@@ -46,41 +32,31 @@ export default function StageCarousel({
     <div className="absolute inset-0" style={{ zIndex: 3 }}>
       {stages.map((s, i) => {
         const role = roleOf(i);
-        const isCenter = role === 'center';
         return (
           <div
             key={s.key}
-            aria-hidden
+            aria-hidden={role !== 'center'}
             style={{
               position: 'absolute',
-              aspectRatio: '0.6 / 1',
-              transformOrigin: isCenter ? 'bottom center' : 'center',
-              color: fg,
-              transition: ['transform', 'filter', 'opacity', 'left', 'height', 'bottom', 'color']
-                .map(p => `${p} 650ms ${EASE}`)
-                .join(', '),
+              aspectRatio: '1 / 1',
+              transform: 'translateX(-50%)',
+              transition: ['filter', 'opacity', 'left', 'height', 'bottom'].map(p => `${p} 650ms ${EASE}`).join(', '),
               willChange: 'transform, filter, opacity',
               ...roleStyle(role, isMobile),
             }}
           >
             <div
-              className="h-full w-full"
-              style={
-                isCenter && !reduced
-                  ? ({
-                      '--p': stageProgress,
-                      transform: 'translateY(calc(var(--p) * -20px)) rotateZ(calc(var(--p) * 3deg))',
-                      transformOrigin: 'bottom center',
-                    } as CSSProperties)
-                  : undefined
-              }
-            >
-              {s.src ? (
-                <img src={s.src} alt="" className="h-full w-full object-contain object-bottom" draggable={false} />
-              ) : (
-                <StageArt kind={s.art} panel={stages[activeIndex].panel} bg={stages[activeIndex].bg} />
-              )}
-            </div>
+              aria-hidden
+              className="absolute inset-[4%] rounded-full"
+              style={{ background: 'radial-gradient(circle, rgba(255,255,255,0.95) 0%, rgba(255,255,255,0.75) 52%, rgba(255,255,255,0) 71%)' }}
+            />
+            <img
+              src={s.src}
+              alt={role === 'center' ? s.alt : ''}
+              draggable={false}
+              className="relative h-full w-full select-none object-contain p-[15%]"
+              style={{ filter: 'drop-shadow(0 18px 24px rgba(0,0,0,0.22))' }}
+            />
           </div>
         );
       })}
