@@ -67,6 +67,16 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
     if (user) window.location.hash = `#${dashboardPath(user)}`;
   }, [user]);
 
+  // links like #/login?role=service switch the tab even when this page is already open
+  useEffect(() => {
+    const sync = () => {
+      const r = hashParams().get('role');
+      if (r === 'service' || r === 'customer') setRole(r);
+    };
+    window.addEventListener('hashchange', sync);
+    return () => window.removeEventListener('hashchange', sync);
+  }, []);
+
   // live preview of the local service centre for the entered PIN code
   useEffect(() => {
     if (mode !== 'signup' || role !== 'customer' || !/^[1-9]\d{5}$/.test(pincode)) {

@@ -5,23 +5,77 @@ React + TypeScript + Vite + Tailwind CSS 3 + `lucide-react`. No other animation 
 
 ## Run it
 
+Needs **Node 23.6+** (the API runs TypeScript directly and uses the built-in `node:sqlite`).
+
 ```bash
 cd website
 npm install
-npm run dev        # http://localhost:5173
-npm run build      # type-check + production build into dist/
-npm run preview    # serve dist/ locally
+cp server/.env.example server/.env   # fill in later; works without it in dry-run mode
+npm run seed                         # optional: demo service centre + demo accounts
+npm run server                       # API on http://localhost:8787 (terminal 1)
+npm run dev                          # site on http://localhost:5173 (terminal 2, proxies /api)
 ```
 
-Equivalent from-scratch setup (already done in this folder):
+Production: `npm run build && npm start` serves the site and the API together on port 8787.
+`npm test` runs the alert-policy unit tests.
 
-```bash
-npm create vite@latest website -- --template react-ts
-cd website
-npm i lucide-react
-npm i -D tailwindcss@3 postcss autoprefixer
-npx tailwindcss init -p
-```
+Demo logins after `npm run seed`: `customer@demo.local` / `service@demo.local`, password `demo-pass-123`.
+
+## Accounts, location and alerts
+
+| | Customer | Havells service team |
+|---|---|---|
+| Sign up | `#/signup` with address, city, state, **PIN code**, optional GPS, call consent | `#/signup?role=service` with invite code (`SERVICE_SIGNUP_CODE`), centre name, city, **PIN codes served** |
+| Dashboard | `#/customer`: alert popups, location, assigned centre, call settings, voice assistant, history | `#/service`: incidents for the centre's PIN codes, customer address and map link, acknowledge / schedule visit / call / resolve |
+
+**Locality routing** (`server/locality.ts`): a customer is assigned to the centre that lists their exact PIN code,
+otherwise the nearest PIN in the same postal district (first 3 digits), otherwise the same city, otherwise the
+central Havells queue. When a new centre signs up, customers in the central queue are re-assigned automatically.
+
+**Alert policy** (`server/policy.ts`, tested in `server/policy.test.ts`):
+
+| Event | Customer | Phone call (voice agent) | Havells service centre |
+|---|---|---|---|
+| **Stop**: hard safety limit, motor already cut **locally by the MCU** (no internet, no AI) | Popup | Immediately | Notified, always |
+| **Warning**: fault developing | Popup first | Only if it keeps getting worse: severity rises, 3 warnings on the same issue, or popup ignored 30 min while the fault persists | Notified once a pattern builds |
+| **Critical** | Popup | Yes | Notified |
+| **Info** | – | – | Log only |
+
+Calls respect consent, have a cooldown (10 min for stops, 6 h otherwise), and escalation always gets through.
+The server never stops or restarts a motor; it only learns about stops afterwards.
+
+## Voice agent: ElevenLabs + Twilio
+
+Calls use ElevenLabs' native Twilio integration (`POST /v1/convai/twilio/outbound-call`), with the
+**Havells** agent (`agent_8301m4xkbb2geg28kmcab4dfgyjf`).
+
+1. **Twilio**: buy or verify a voice-capable number. For calls to Indian numbers, check Twilio's
+   India calling rules (DLT/registration) for your account.
+2. **ElevenLabs → Agents → Phone numbers → Import number → Twilio**: enter the number, Account SID
+   and Auth Token, then assign it to the Havells agent. Copy the phone number **ID**.
+3. Put the values in `server/.env`: `ELEVENLABS_API_KEY`, `ELEVENLABS_AGENT_PHONE_NUMBER_ID`
+   (and `ELEVENLABS_AGENT_ID` if you use another agent). Restart the server; the log says `calls: LIVE`.
+4. In the agent's settings, use these **dynamic variables**. The server fills them for every call and for the in-browser assistant:
+   `{{customer_name}}`, `{{severity}}`, `{{issue_title}}`, `{{what_to_do}}`, `{{motor_stopped}}`,
+   `{{service_center_name}}`, `{{service_center_phone}}`, `{{ticket_id}}`, `{{call_reason}}`.
+
+Suggested first message:
+
+> Hello {{customer_name}}, this is the Havells safety assistant calling about your mixer grinder, ticket {{ticket_id}}.
+
+Suggested system prompt:
+
+> You are the Havells mixer-grinder safety assistant calling a customer. Facts for this call:
+> severity {{severity}}; issue: {{issue_title}}; motor already stopped by its own safety system: {{motor_stopped}};
+> reason for the call: {{call_reason}}. Tell the customer, in simple language and in their preferred language,
+> what happened and what to do: {{what_to_do}}. Their local service centre is {{service_center_name}}
+> ({{service_center_phone}}), which has already been informed when the motor stopped or a fault pattern is building.
+> Offer to arrange a technician visit. Never tell the customer to bypass, reset or override a safety stop, never
+> diagnose beyond the facts given, and never promise repair times or costs. If unsure, say a technician will inspect it.
+
+Without the key and phone-number ID the server runs in **dry-run** mode: every call the policy would place is logged
+on the incident timeline with the exact variables, but nothing is dialled. If the agent is private, the in-browser
+assistant gets a WebRTC conversation token from `GET /api/agent/session` using the same API key.
 
 ## Where things live
 
@@ -29,7 +83,8 @@ npx tailwindcss init -p
 |---|---|
 | `src/data/project.ts` | All page content. Taken from the project README. Edit text here, not in components. |
 | `src/sim/engine.ts` | Simulator physics, Loop 1 reflex rules, root-cause scoring. No React. |
-| `src/App.tsx` | Page map. Hash routes: `#/`, `#/architecture`, `#/sensors`, `#/simulator`, `#/safety`, `#/agents`, `#/roadmap`. |
+| `server/` | API: `index.ts` routes, `policy.ts` alert rules, `callAgent.ts` ElevenLabs/Twilio, `locality.ts` centre assignment, `db.ts` schema. Data in `server/data/` (git-ignored). |
+| `src/App.tsx` | Page map. Hash routes: `#/`, `#/architecture`, `#/sensors`, `#/simulator`, `#/safety`, `#/agents`, `#/roadmap`, plus `#/login`, `#/signup`, `#/customer`, `#/service`. |
 | `src/hooks/useRoute.ts` | Tiny hash router + the route list the navbar, footer and prev/next links use. |
 | `src/components/` | One file per section (Hero, ArchitectureFlow, Simulator, …). |
 | `src/hooks/` | Router, count-up, reveal-on-scroll, rAF loop, mobile/reduced-motion. |
