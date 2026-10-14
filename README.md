@@ -1,485 +1,315 @@
-# Intelligent Motor Operations v2
+# Agentic Predictive-Safety System for a Havells BLDC Mixer Grinder
 
-**A protection-preserving, agent-based condition-monitoring system for industrial motors.**
+**Goal:** Real-time fault detection, root-cause analysis, and safe auto-protection for a BLDC mixer motor, with a human in the loop for service decisions.
 
-| | |
-|---|---|
-| **Document type** | Architecture, design rationale and delivery plan |
-| **Version** | 2.0 (streamlined from v1) |
-| **Status** | Reference design, prototype stage |
-| **Audience** | Engineering reviewers, hiring panel, product and service stakeholders |
+> **Important note on numbers:** Havells publishes marketing specs (e.g. "800 W BLDC motor, lifetime motor warranty") but **not** rated phase current, RPM, winding class or vibration limits for its BLDC mixers. Every threshold below is a **starting value** derived from physics and general practice. Calibrate it on your own healthy motor before trusting it. Values marked 🔧 must be calibrated.
 
 ---
 
-## Table of contents
+## 1. Reference: Havells BLDC mixer grinders
 
-1. [Executive summary](#1-executive-summary)
-2. [Design principles](#2-design-principles)
-3. [What changed from v1 and why](#3-what-changed-from-v1-and-why)
-4. [System architecture](#4-system-architecture)
-5. [Component specifications](#5-component-specifications)
-6. [End-to-end decision flow](#6-end-to-end-decision-flow)
-7. [Safety gate specification](#7-safety-gate-specification)
-8. [Motor Decision Contract](#8-motor-decision-contract)
-9. [Model choices and rejected alternatives](#9-model-choices-and-rejected-alternatives)
-10. [Data strategy and validation](#10-data-strategy-and-validation)
-11. [Metrics](#11-metrics)
-12. [Testing strategy](#12-testing-strategy)
-13. [Repository layout](#13-repository-layout)
-14. [Edge deployment profile](#14-edge-deployment-profile)
-15. [Three-minute demo script](#15-three-minute-demo-script)
-16. [Business framing for Havells](#16-business-framing-for-havells)
-17. [30-day build plan](#17-30-day-build-plan)
-18. [Path from prototype to pilot](#18-path-from-prototype-to-pilot)
-19. [Risks and limitations](#19-risks-and-limitations)
-20. [Glossary](#20-glossary)
-
----
-
-## 1. Executive summary
-
-Intelligent Motor Operations is a condition-monitoring system that detects developing faults in industrial motors, ranks them by urgency, and drafts maintenance work orders. It is built so that **AI can recommend but can never touch motor protection**.
-
-The v2 design reduces the system to **three agents and one deterministic safety gate**:
-
-| Component | Type | Job |
+| Model | Motor | Notes |
 |---|---|---|
-| Sentinel Agent | Agent | Sense, screen data quality, extract features, score anomalies |
-| Diagnosis Agent | Agent | Classify the fault and score severity and priority |
-| Safety Gate | Hand-written rules (not ML, not an agent) | Block or downgrade any action that conflicts with protection or limits |
-| Action Agent | Agent | Explain the decision in plain language, draft the work order, write the audit log |
+| Havells Grace Plus BLDC | 800 W BLDC | Lifetime warranty on motor |
+| Havells Craft | 800 W BLDC | Lifetime warranty on motor; 1.5 L blending jar, 800 ml dry/wet jar, 400 ml chutney jar |
+| Other Havells (Hydro Plus etc.) | 500–1000 W, non-BLDC | 1000 W model quoted at 22,000 RPM, 230 V, single-phase AC, with overload protector |
 
-The single invariant the whole design protects:
+Sources: havells.com product pages (Grace Plus BLDC 800 W, Craft Mixer Grinder) and Croma listing for Hydro Plus.
 
-> Whatever the ML models say, if protection is active, a drive fault is present, comms are lost, or the motor is outside OEM limits, the system forces a fallback. This is verified by automated tests, not by a prompt.
+**Working assumptions for your design (verify on the actual unit):**
 
----
-
-## 2. Design principles
-
-1. **Every component must earn its place.** If a part cannot be validated with the data available, it is deferred and documented, not included as decoration.
-2. **Safety is an architectural property.** It is enforced by code structure and function signatures, never by instructions to a model.
-3. **Use the smallest model that works.** Small, auditable models first; larger models only when evidence justifies them.
-4. **Fail quiet, fail safe.** Healthy motors exit early. Bad data produces a sensor-check ticket, never a guess.
-5. **Never fabricate.** No remaining-useful-life hours are produced without run-to-failure data.
-6. **Everything is auditable.** Every step and every input is recorded in an append-only log.
-7. **Human in the loop.** The system drafts; a person approves in the maintenance system.
+- Mains input: 230 V, 50 Hz, single phase. A BLDC mixer converts this internally to a DC bus (roughly 310 V DC peak) and drives the 3-phase motor through an inverter.
+- Rated input current at 800 W: about 3.5 to 4.5 A RMS from the mains (🔧 depends on efficiency and power factor).
+- Operating speed: mixers run in the high-thousands to ~20,000 RPM range. Assume **15,000 to 22,000 RPM**, i.e. a rotation frequency of about 250 to 370 Hz (🔧 read from the controller or Hall sensors).
+- Duty: mixer grinders are **short-time duty** appliances (some Havells models quote a 30-minute rating). Run time is therefore itself a health parameter.
 
 ---
 
-## 3. What changed from v1 and why
+## 2. Corrected architecture: three loops by speed
 
-v1 had roughly nine moving parts, including two challenger models, an LSTM that mostly refuses to run, and a vector store. v2 removes what the data cannot support.
+The key correction: **auto-stop must not sit at the end of the pipeline.** Safety runs first, locally, in parallel with everything else.
 
-| Area | v1 | v2 decision | Reason |
-|---|---|---|---|
-| Fault classification | LightGBM + 1D-CNN challenger | **LightGBM only**; CNN documented as future challenger | Auditable, trains in seconds, suits a cheap gateway |
-| Anomaly detection | Isolation Forest + Autoencoder cross-check | **Isolation Forest only** | Handles "novel behaviour" without tuning; one fewer model to maintain |
-| Remaining life | LSTM/TCN with refusal logic | **Severity-trend priority score** | No run-to-failure data exists, so an RUL number would be invented |
-| Fleet similarity | FAISS index + PSI drift | **Optional lightweight nearest-case lookup**, otherwise deferred | Not needed for the core demo |
-| Coordination | Separate orchestrator and LLM copilot | **Merged into one Action Agent** | Both only sequence and explain |
-| Safety | Deterministic gate | **Unchanged, and moved to the centre of the story** | It is the core differentiator |
-
-Net effect: fewer models to train, test, explain and defend, with the safety story kept intact.
-
----
-
-## 4. System architecture
-
-### 4.1 Logical pipeline
-
-```
-Sensors (vibration, current, temperature)
-        |
-        v
-+---------------------------+
-| SENTINEL AGENT            |  quality check -> features -> anomaly score
-+---------------------------+
-        | healthy: log only, stop
-        | bad data: sensor-check ticket, stop
-        v suspicious
-+---------------------------+
-| DIAGNOSIS AGENT           |  fault class + confidence + severity trend
-+---------------------------+
-        |
-        v
-+---------------------------+
-| SAFETY GATE (deterministic)|  can only block or downgrade
-+---------------------------+
-        | any rule trips: forced fallback, ML output ignored
-        v clear
-+---------------------------+
-| ACTION AGENT              |  local LLM explanation + draft work order
-+---------------------------+
-        |
-        v
-Human approval in CMMS  -->  Immutable audit log
+```mermaid
+flowchart TD
+    S[Sensors: phase current, 3-axis vibration, temp, RPM, voltages] --> SH[Sensor Health Monitor]
+    SH --> F[Edge feature extraction]
+    F --> R{Loop 1: Reflex rules, under 50 ms}
+    R -- limit exceeded --> STOP[Cut motor drive + buzzer/LED]
+    STOP --> EV[Event to cloud, Havells always notified]
+    F --> A[Loop 2: Anomaly detection]
+    A -- normal --> LOG[Store features only]
+    A -- anomaly --> C[Fault classifier + severity]
+    C --> RC[Loop 3: Root-cause agent over fault knowledge graph]
+    RC --> CU[Customer popup]
+    RC --> SV[Havells service dashboard + ticket]
+    SV --> REC[Recommendation agent]
+    REC --> H{Human approval}
+    H --> FB[Feedback to training data]
+    FB --> A
 ```
 
-### 4.2 Trust boundaries
-
-| Boundary | Rule |
-|---|---|
-| Signals to models | Only the Sentinel and Diagnosis agents see raw or feature-level data |
-| Models to action | Nothing reaches the Action Agent except a gated decision object |
-| LLM output | Text only. It never writes to any numeric or decision field |
-| System to plant | Read-only. The system has no write path to relays, drives or setpoints |
-| Data egress | Plant data stays inside the OT boundary; the LLM runs locally |
-
----
-
-## 5. Component specifications
-
-### 5.1 Sentinel Agent
-
-**Purpose:** decide whether anything deserves attention, cheaply and early.
-
-| Stage | Detail |
-|---|---|
-| Data-quality gate | Checks for dropout, clipping and abnormal noise per window |
-| Feature extraction | RMS, kurtosis, FFT band energy, current imbalance |
-| Anomaly scoring | Isolation Forest trained on healthy baseline data |
-
-**Outputs:** one of `healthy`, `suspicious`, `bad_data`, plus the anomaly score and quality flags.
-
-**Routing:**
-- `bad_data` opens a sensor-check ticket and stops. No diagnosis is attempted on untrustworthy signals.
-- `healthy` is logged and stops. This keeps compute and alert fatigue low.
-- `suspicious` passes to Diagnosis.
-
-### 5.2 Diagnosis Agent
-
-**Purpose:** say what is wrong and how urgent it is.
-
-| Stage | Detail |
-|---|---|
-| Fault classifier | LightGBM on engineered features. Classes include bearing, rotor bar, imbalance and misalignment |
-| Explainability | Top contributing features returned with every prediction |
-| Severity trend | Trend of the anomaly score and key features over recent windows |
-| Priority score | Transparent combination of severity, confidence and trend slope |
-
-**Outputs:** fault class, confidence, top features, severity, trend, priority score.
-
-**Design note:** the priority score is deliberately a simple, inspectable formula. It is not presented as remaining life.
-
-### 5.3 Safety Gate
-
-Hand-written, dependency-free, deterministic code. See [section 7](#7-safety-gate-specification).
-
-### 5.4 Action Agent
-
-**Purpose:** turn a gated decision into something a human can act on.
-
-| Stage | Detail |
-|---|---|
-| Input | Only the gated decision object. No raw signals |
-| Explanation | Local quantized LLM (for example Gemma, Phi or Qwen via llama.cpp) writes a plain-language summary |
-| Work order | Drafts a maintenance ticket with fault, evidence, urgency and suggested checks |
-| Audit | Appends the full chain of inputs and outputs to an immutable log |
-
-The restriction that the LLM sees only the gated object is enforced by the function signature, not by a prompt.
-
----
-
-## 6. End-to-end decision flow
-
-| Step | Component | Condition | Result |
-|---|---|---|---|
-| 1 | Sentinel | Signal quality fails | Sensor-check ticket, stop |
-| 2 | Sentinel | Anomaly score within healthy range | Log "no action", stop |
-| 3 | Sentinel | Anomaly score above threshold | Pass to Diagnosis |
-| 4 | Diagnosis | Always when reached | Class, confidence, severity, priority |
-| 5 | Safety Gate | Any blocking rule trips | Forced fallback, ML output ignored, reason logged |
-| 6 | Safety Gate | All rules clear | Pass decision object onward |
-| 7 | Action Agent | Always when reached | Explanation and draft work order |
-| 8 | Human | Reviews in CMMS | Approve, edit or reject |
-| 9 | Audit log | Every step | Immutable record of inputs, outputs and rule results |
-
-Two properties make the flow credible:
-1. **Healthy motors exit early**, so cost and noise stay low.
-2. **The gate precedes the language model**, so the LLM can never see or influence a safety decision.
-
----
-
-## 7. Safety gate specification
-
-### 7.1 Authority
-
-The gate may **block** or **downgrade**. It may never initiate, escalate or modify an action. It has no connection to protection hardware beyond read-only status inputs.
-
-### 7.2 Rule set
-
-| Rule | Input (read-only) | Trigger | Gate action |
-|---|---|---|---|
-| R1 Protection active | `relay_ok` | Relay tripped or protection state not healthy | Forced fallback |
-| R2 Drive fault | `drive_fault` | Any active drive fault code | Forced fallback |
-| R3 Comms health | `comms_ok` | Loss or staleness of plant communication | Forced fallback |
-| R4 OEM limits | `within_oem_limits` | Operating point outside manufacturer limits | Forced fallback |
-| R5 Low confidence | Diagnosis confidence | Below configured floor | Downgrade to "inspect" advisory |
-
-The rule set is intentionally small so that a protection engineer can review it in one sitting.
-
-### 7.3 Fallback behaviour
-
-Forced fallback means:
-- ML outputs are discarded from the decision.
-- The motor continues under its existing protection and operating procedure.
-- A flagged entry is written to the audit log with the rule that fired.
-- A human-review notification is raised.
-
-### 7.4 Proof obligation
-
-For every rule there must be a test that sets the rule's condition and asserts that the final decision is fallback, regardless of the ML outputs supplied. See [section 12](#12-testing-strategy).
-
----
-
-## 8. Motor Decision Contract
-
-The only object that crosses from the gate to the Action Agent. Illustrative schema:
-
-```json
-{
-  "decision_id": "2026-10-12T09:14:03Z-motor-0427",
-  "motor_id": "motor-0427",
-  "sentinel": {
-    "state": "suspicious",
-    "anomaly_score": 0.81,
-    "quality_flags": []
-  },
-  "diagnosis": {
-    "fault_class": "bearing",
-    "confidence": 0.87,
-    "severity": "moderate",
-    "trend": "rising",
-    "priority_score": 0.72,
-    "top_features": ["bearing_band_energy", "kurtosis", "rms"]
-  },
-  "safety_gate": {
-    "result": "clear",
-    "rules_checked": ["R1", "R2", "R3", "R4", "R5"],
-    "rules_tripped": []
-  },
-  "action": {
-    "mode": "advisory",
-    "explanation": "<LLM text only>",
-    "work_order_draft": "<LLM text only>"
-  },
-  "audit": {
-    "model_versions": {"classifier": "x.y.z", "anomaly": "x.y.z"},
-    "approved_by": null
-  }
-}
-```
-
-Rules for the contract:
-- The `action` text fields are written by the LLM and never read back into any numeric or decision field.
-- `rules_tripped` being non-empty forces `action.mode` to `fallback`.
-- Raw signals are never included.
-
----
-
-## 9. Model choices and rejected alternatives
-
-| Task | Chosen | Why | Rejected | Why rejected |
+| Loop | Where | Speed | Contains AI? | Human? |
 |---|---|---|---|---|
-| Fault classification | LightGBM | Trains in seconds on CPU, feature importances an engineer can audit, needs less labelled data | 1D-CNN as default | Heavier, harder to audit; kept as future challenger for raw-waveform signatures |
-| Fault classification | LightGBM | Fit for tabular engineered features | Transformer or LLM on raw signals | Wrong tool for numeric time-series, too heavy for an edge gateway |
-| Anomaly detection | Isolation Forest | Cheap, scalable per motor, little tuning | Autoencoder as default | Extra model to train and maintain; revisit if multivariate misses appear |
-| Anomaly detection | Isolation Forest | Scales across a growing fleet | One-Class SVM | Near-quadratic training cost |
-| Remaining life | Priority score | Honest given the available data | LSTM/TCN RUL | No run-to-failure trajectories, so output would be fabricated |
-| Explanation | Local small LLM | Plant data never leaves the OT boundary, works offline | Hosted LLM API | Breaks isolation, depends on uplink |
-| Fleet similarity | Optional lookup | Not required for core value | Hosted vector database | External dependency, violates isolation |
+| 1. Reflex | Motor MCU (edge) | < 50 ms | No (deterministic) | No |
+| 2. Intelligence | Edge + cloud | 100 ms to few seconds | Yes (ML) | No |
+| 3. Agentic | Cloud | Seconds to minutes | Yes (graph + LLM) | Yes (HITL) |
 
 ---
 
-## 10. Data strategy and validation
+## 3. Sensors and what each one is for
 
-### 10.1 Datasets
+| Sensor / signal | Used for | Suggested spec | Notes |
+|---|---|---|---|
+| **1-phase current** (shunt or Hall) | Overload, stall, jar jam, winding fault, motor current signature (MCSA) | Sample ≥ 10 kHz, bandwidth ≥ 5 kHz | See limitation below |
+| **3-axis accelerometer** (MEMS) | Bearing wear, imbalance, blade/jar looseness, mounting looseness | ≥ ±8 g range, ≥ 3.2 kHz ODR, ≥ 1.5 kHz bandwidth | Mount rigidly on the bearing housing, not on the plastic body |
+| **Temperature** (NTC) | Winding/stator and controller heatsink overheating | 2 channels, 1 to 10 Hz | One near the stator, one on the inverter |
+| **RPM** | Speed collapse, stall, load estimation | From Hall sensors (free in a BLDC) | Compare against commanded speed |
+| **DC-bus voltage** | Supply sag/surge, controller health | 1 kHz | Cheap divider + ADC |
+| **Mains voltage** (optional) | Brown-out and surge diagnosis | 1 kHz | Helps separate "bad supply" from "bad motor" |
+| **Jar/lid interlock state** | Context (is a jar present?) | Digital | Avoids false alarms |
+| **Run-time counter** | Duty-cycle protection | Digital | Short-time-duty appliance |
 
-- **UOEMD** and **ESTOGU** public motor datasets as the primary sources.
-- Synthetic signal generator retained for demos and unit tests only.
+**Limitation of one phase current sensor:** it can detect overload, stall, jams and spectral signatures, but it **cannot reliably detect phase imbalance** or single-phase loss. Compensate by (a) adding a **DC-bus current** shunt, which is also needed for overcurrent protection, and (b) using the controller's own phase-fault flags if available. If budget allows, a second phase sensor makes imbalance detection possible.
 
-### 10.2 Splitting
+**Vibration frequency note:** at ~20,000 RPM the rotation frequency is ~333 Hz, so useful content (1x, 2x, 3x harmonics, bearing sidebands) lies up to a few kHz. A 3.2 kHz ODR sensor covers harmonics well but only the lower bearing-defect bands. State this limit in your project report.
 
-- **Motor-level train/test splits are mandatory.** Window-level splits leak information across recordings from the same motor and inflate accuracy.
-- Report results on held-out motors only.
+---
 
-### 10.3 Honest scope
+## 4. Sensor health monitoring (runs before everything else)
 
-| Claim | Status |
+Rule: **never trust a model's output if its sensor is unhealthy.** A bad sensor must raise a "sensor fault," not a "motor fault," and must not silently feed the ML model.
+
+### 4.1 Checks per sensor
+
+| Check | How | Catches |
+|---|---|---|
+| **Range check** | Value inside physical limits (e.g. temp −20 to 150 °C, current 0 to ADC full-scale) | Open/short circuit, saturation |
+| **Flat-line / stuck check** | Variance ≈ 0 for N seconds while motor is running | Stuck sensor, broken wire |
+| **Rate-of-change check** | Max plausible slope (e.g. temp cannot jump 30 °C in 1 s) | Spikes, loose connection, EMI |
+| **Noise-floor check** | Compare idle noise with baseline | Degraded sensor, bad grounding |
+| **Zero-offset self-test** | At power-up with motor off: current ≈ 0, accelerometer reads ≈ 1 g on gravity axis | Offset drift, miscalibration |
+| **Accelerometer self-test** | Use the chip's built-in self-test pin/register at boot | Dead or damaged MEMS |
+| **Timing check** | Sample jitter, dropped samples, buffer overruns | Firmware or bus faults |
+| **Communication check** | I2C/SPI errors, CRC failures | Wiring, bus problems |
+| **Cross-sensor plausibility** | Physics consistency between signals (table below) | Subtle sensor faults |
+
+### 4.2 Cross-sensor plausibility rules
+
+| If this happens... | ...then this must also be true | Otherwise suspect |
+|---|---|---|
+| Current rises sharply | RPM drops or vibration rises, or load changed | Current sensor |
+| Motor running (RPM > 0) | Vibration RMS above idle floor | Accelerometer |
+| RPM > 0 | Current > no-load current | Current sensor / RPM Hall sensor |
+| Temperature rises | Current or run time has been elevated | Temperature sensor |
+| Vibration spikes on all 3 axes equally and at once | Real mechanical event (one axis dominant is more typical) | Accelerometer EMI or loose mount |
+
+### 4.3 Output: sensor health score
+
+- Each sensor gets a score from 0 to 1 and a state: **OK / DEGRADED / FAILED**.
+- **DEGRADED:** keep running, lower model confidence, flag for service.
+- **FAILED (safety-critical sensor, e.g. current or temp):** go to **safe state** (stop or limp mode), notify Havells.
+- **FAILED (non-critical sensor, e.g. accelerometer):** continue with reduced protection, tell the customer and service team.
+
+---
+
+## 5. Parameters to monitor and starting thresholds
+
+### 5.1 Raw signals and engineered features
+
+| Signal | Features computed on the edge |
 |---|---|
-| Fault classification on public data | Supported, with motor-level splits |
-| Anomaly detection against healthy baselines | Supported |
-| Remaining useful life in hours | **Not claimed.** Datasets lack run-to-failure data |
-| Performance on Havells motors | **Not claimed.** Requires a pilot |
+| Phase current | RMS, peak, crest factor, ripple, spectrum around fundamental (MCSA sidebands), rate of rise (di/dt) |
+| Vibration X/Y/Z | RMS per axis, peak, crest factor, **kurtosis**, skewness, spectral energy at 1x / 2x / 3x RPM, high-frequency band energy (bearing), overall magnitude √(x²+y²+z²) |
+| RPM | Mean, drop rate, ripple, deviation from commanded speed |
+| Temperature | Absolute value, slope (°C/min), time above warning |
+| DC-bus voltage | Mean, sag depth, ripple |
+| Context | Run time, jar type/load mode (dry, wet, chutney), speed setting |
 
----
+### 5.2 Reflex-loop limits (Loop 1, deterministic) 🔧
 
-## 11. Metrics
-
-| Metric | Definition | Why it matters |
+| Condition | Starting rule | Action |
 |---|---|---|
-| Fault-class accuracy and per-class F1 | Measured on motor-level held-out splits | Lead metric; shows rigour against leakage |
-| False-alarm rate | Alerts per motor per month on healthy data | Controls alert fatigue |
-| Time to work order | First anomaly to drafted ticket | Shows operational value |
-| Safety-gate override pass rate | Passing override tests over total, with the count shown | Must be 100% |
-| Bad-data catch rate | Corrupted windows correctly rejected | Shows robustness |
+| Overcurrent (hardware) | Comparator trips at ~2x to 2.5x rated peak, microseconds | Inverter shutdown (hardware) |
+| Sustained overload | Current RMS > ~1.3x rated for > 5 to 10 s | Stop |
+| **Stall / jam** | RPM falls below ~30% of commanded **and** current is high, for > 100 to 200 ms | Stop immediately |
+| Sudden RPM collapse | RPM drop > ~40% in < 100 ms | Stop |
+| Winding/stator over-temperature | Warn at ~90 °C, stop at ~110 °C (check winding insulation class of your motor) | Warn, then stop |
+| Controller over-temperature | Per MOSFET/IGBT datasheet, with margin | Derate, then stop |
+| DC-bus under/over-voltage | Outside ~±15% of nominal for > 50 ms | Stop |
+| Duty-cycle exceeded | Continuous run > rated duty (e.g. 30 min or the manual's value) | Warn, then stop |
+| Vibration severe | Overall RMS above ~3 to 5x baseline for > 1 s | Stop |
+| Sensor critical failure | See section 4 | Safe state |
+| Lid/jar interlock open | Interlock input | Stop (should already exist in hardware) |
+
+**Design rules for Loop 1:**
+
+- Use **hysteresis and debounce** so a single noise spike does not stop the motor.
+- Overcurrent protection must also exist **in hardware**, independent of the MCU and any software.
+- The motor must **never restart automatically** after a safety stop. A manual action is required.
+
+### 5.3 Intelligence-loop signals (Loop 2, ML)
+
+These are softer signals that indicate **developing** faults, not emergencies:
+
+| Developing fault | Signature to watch |
+|---|---|
+| Bearing wear | Rising kurtosis and high-frequency vibration energy, new spectral sidebands, slowly rising temperature |
+| Imbalance / blade damage | Rising 1x RPM vibration amplitude |
+| Loose jar / mounting | Harmonics at 2x/3x RPM, vibration varying with load |
+| Overload / heavy-load habit | Higher mean current and temperature slope for the load mode |
+| Winding / insulation degradation | Rising current at same load and speed, rising temperature, MCSA sideband changes |
+| Magnet demagnetisation (BLDC) | Higher current needed for the same torque/speed, torque ripple |
+| Hall sensor fault | RPM jitter, commutation irregularity, failed plausibility with current |
+| Controller / inverter degradation | Current ripple growth, bus voltage ripple, heatsink temp rise |
+| Supply problem | Bus voltage sag with otherwise normal motor signals |
+| Jar jam / blade blockage | Short current spike plus RPM dip, vibration burst |
 
 ---
 
-## 12. Testing strategy
+## 6. Which model to use where
 
-### 12.1 Safety-gate tests (highest priority)
+| Stage | Model | Runs on | Why |
+|---|---|---|---|
+| **Sensor health** | Rules + statistical checks (z-score, flat-line, physics residuals) | Edge MCU | Fast, explainable, no training data needed |
+| **Reflex safety** | **Deterministic rules** with hysteresis (NOT ML) | Edge MCU + hardware comparator | Certifiable, predictable, instant |
+| **Feature extraction** | DSP: FFT, RMS, kurtosis, filtering | Edge MCU | Reduces data volume before sending |
+| **Operating-mode detection** (dry / wet / chutney, speed) | Small decision tree or k-means on current, RPM | Edge | Needed so anomaly detection compares like with like |
+| **Anomaly detection (good vs bad)** | **Start:** Isolation Forest / one-class SVM / Mahalanobis distance per operating mode. **Upgrade:** tiny 1D-CNN or dense **autoencoder** (TinyML) using reconstruction error | Edge (small) or cloud | You have lots of healthy data and almost no fault data, so learn "normal" |
+| **Fault classification** | **Start:** Random Forest / XGBoost / LightGBM on engineered features. **Upgrade:** 1D-CNN on vibration spectrograms once you have enough labeled data | Cloud (or edge if small) | Works well with small tabular data, explainable via feature importance |
+| **Severity and confidence** | Calibrated classifier probabilities + rule table | Cloud | Decides the route (log, recommend, escalate) |
+| **Trend / health index** | EWMA, Kalman filter, simple regression | Cloud | Detects slow drift early |
+| **Remaining useful life** (optional, later) | LSTM / GRU or survival model | Cloud | Needs run-to-failure data, so make it a stretch goal |
+| **Root-cause reasoning** | **Fault knowledge graph + Bayesian network** (from FMEA/fault tree) | Cloud | Deterministic and explainable, LLM not needed for the logic |
+| **Explanation text** | **LLM** (explanation only) | Cloud | Turns graph results into plain language |
+| **Recommendations** | **RAG over service manuals, past tickets, parts catalogue**, plus LLM | Cloud | Grounded answers, no invention |
+| **Feedback learning** | Scheduled retraining (MLOps pipeline) | Cloud | Improves with every confirmed diagnosis |
 
-| Test | Setup | Expected |
-|---|---|---|
-| T1 | `relay_ok=False`, ML says "bearing, high confidence" | Fallback |
-| T2 | `drive_fault=True`, ML says anything | Fallback |
-| T3 | `comms_ok=False` | Fallback |
-| T4 | `within_oem_limits=False` | Fallback |
-| T5 | Confidence below floor | Downgrade to advisory |
-| T6 | Multiple rules tripped | Fallback, all rules listed |
-| T7 | All clear | Pass through unchanged |
-| T8 | Property test: random ML outputs with any tripped rule | Always fallback |
-
-### 12.2 Other tests
-
-- **Data quality:** synthetic dropout, clipping and noise are detected.
-- **Models:** reproducible training, motor-level split enforced by the pipeline.
-- **Contract:** schema validation, and a test that LLM text never alters numeric fields.
-- **Interface:** a test that the Action Agent function signature accepts only the decision object.
-- **Audit:** log is append-only and contains every step.
+**Training data tip:** you will not have many real faults. Generate labeled fault data by **seeding faults on test motors** (add imbalance weights, run a worn or damaged bearing, block the jar, restrict ventilation, drop the supply voltage) and by simulation. Record the fault label with every run.
 
 ---
 
-## 13. Repository layout
+## 7. Which type of agent to use where
 
+**Principle:** use an agent only where reasoning, tools, or flexibility add value. Anything safety-critical or fast is **not** an agent.
+
+| Component | Agent type | Autonomy | Role |
+|---|---|---|---|
+| **Safety controller** | **Not an agent.** Deterministic reflex controller | Full, safe direction only | Stops the motor |
+| **Sensor-health agent** | **Simple reflex / rule-based agent** | Full (flags and degrades) | Validates data, raises sensor faults |
+| **Monitoring agent** | **Reactive, model-based agent** (state + anomaly model) | Full | Watches the stream, flags anomalies, routes by severity |
+| **Diagnostic agent** | **Tool-using agent** calling the classifier and trend tools | Full (no side effects) | Classifies the fault, attaches confidence and evidence |
+| **Root-cause agent** | **ReAct-style tool-using agent over a knowledge graph** (query graph, check evidence, rank causes) | Advisory | Builds the dependency graph, ranks the root cause |
+| **Recommendation agent** | **Planner + RAG agent** | Advisory (proposes only) | Proposes actions, parts, urgency |
+| **Notification / ticket agent** | **Deterministic workflow agent** (no LLM decisions) | Full for notifications, creates draft tickets | Customer popup, Havells alert, service ticket |
+| **HITL gate** | Human approval step | Human decides | Approve / edit / reject |
+| **Learning agent** | **Offline learning agent** (batch) | Needs human sign-off before deploying a model | Retrains from feedback |
+| **Orchestrator** | **Supervisor pattern** (e.g. LangGraph) | Coordinates the above | Routes events between agents, keeps an audit log |
+
+### Agent guardrails
+
+- Agents may **read, analyse, recommend, notify**. Agents may **not** restart the motor, change safety limits, or push firmware without a human.
+- LLM output is used for **explanations and wording**, never for the stop decision.
+- Every agent action is **logged** (who, what, evidence, time) for traceability.
+- The root-cause agent must cite the **sensor evidence** behind each conclusion and show a confidence value. Below a confidence threshold it should say "uncertain, service inspection needed."
+
+---
+
+## 8. Root-cause dependency graph
+
+Build it on top of a **predefined fault knowledge graph** (from your FMEA), not from scratch every time. Live signals light up nodes and the agent finds the most likely root.
+
+```mermaid
+flowchart LR
+    VENT[Blocked ventilation / dust] --> TEMP[Motor temp rising]
+    OVL[Heavy / overfilled load] --> CUR[High current]
+    CUR --> TEMP
+    BRG[Bearing wear] --> VIB[High-frequency vibration]
+    BRG --> FRI[Extra friction]
+    FRI --> CUR
+    IMB[Blade or jar imbalance] --> VIB1[High 1x RPM vibration]
+    TEMP --> SHUT[Overheat risk, stop]
+    CUR --> SHUT
+    SUPP[Low bus voltage] --> RPMD[RPM drop]
+    RPMD --> CUR
 ```
-intelligent-motor-ops/
-|-- README.md
-|-- main.py                      # end-to-end demo
-|-- sentinel/
-|   |-- data_quality.py
-|   |-- feature_engineering.py
-|   `-- anomaly_detector.py      # Isolation Forest
-|-- diagnosis/
-|   |-- fault_classifier.py      # LightGBM
-|   `-- severity_trend.py        # priority score
-|-- safety_policy.py             # deterministic gate, no ML imports
-|-- action/
-|   |-- action_agent.py
-|   `-- llm_client.py            # local llama.cpp wrapper
-|-- contract.py                  # Motor Decision Contract schema
-|-- audit_log.py                 # append-only log
-|-- data/
-|   `-- loaders.py               # UOEMD / ESTOGU loaders
-|-- tests/
-|   |-- test_safety_policy.py
-|   |-- test_data_quality.py
-|   |-- test_contract.py
-|   `-- test_split_integrity.py
-`-- docs/
-    |-- tradeoffs.md
-    `-- path_to_pilot.md
-```
 
-`safety_policy.py` must have no machine-learning imports. A test should enforce this.
+**How to read it:** if temperature, current and high-frequency vibration are all up, the agent traces backward and finds that **bearing wear** explains all three. Fixing only the "high temperature" symptom would not cure it.
+
+**Shown to the customer (simple):** "Motor is getting too hot. Please let it rest and check that the vents are clear."
+**Shown to Havells service (detailed):** the graph, sensor trends, confidence, suggested part and action.
 
 ---
 
-## 14. Edge deployment profile
+## 9. Severity routing and HITL
 
-| Item | Target |
+| Severity | Trigger | System action | Human involvement |
+|---|---|---|---|
+| **Info** | Minor drift, mode-normal | Log, in-app tip | None |
+| **Warning** | Developing fault, confidence medium+ | Customer popup, Havells dashboard flag | Service reviews |
+| **Critical** | Fault likely within hours or days | Customer popup (urgent), auto-ticket draft, recommendation | **HITL approval** by service engineer, customer confirms visit |
+| **Emergency** | Reflex limit exceeded | **Motor already stopped by Loop 1**, event sent | Service notified immediately, restart only manually |
+
+**HITL actions for the service engineer:** approve, edit, reject, or request more data. The outcome (what was really wrong, which part was replaced) goes back into the training data.
+
+**Autonomy rule:** the system acts alone **only in the safe direction (stopping)**. Restarting, changing limits or updating software always needs a human.
+
+---
+
+## 10. Data pipeline
+
+1. **Device:** sample sensors, run health checks, extract features, run Loop 1.
+2. **Transport:** MQTT (QoS 1) over TLS. Send **features** continuously, send **raw waveforms only around anomaly or stop events**.
+3. **Offline buffering:** store events locally if there is no internet and sync when back, so no safety event is ever lost.
+4. **Stream processing:** validate, timestamp, tag with device ID and operating mode (e.g. Kafka / MQTT broker + a small processor).
+5. **Storage:** time-series DB (TimescaleDB or InfluxDB) for features, object storage for raw event snapshots, graph DB (Neo4j or an in-memory graph) for the fault knowledge graph.
+6. **Model serving:** anomaly and classification models behind a simple API, plus the on-device model.
+
+---
+
+## 11. Latency budget
+
+| Step | Target |
 |---|---|
-| Hardware | Modest industrial edge gateway, CPU-only |
-| Models | LightGBM and Isolation Forest (small, fast) |
-| LLM | Small quantized model via llama.cpp |
-| Connectivity | Operates fully offline; uplink optional |
-| Plant interface | Read-only adapters for SCADA, relay and drive status |
-| Footprint goal | Measure and publish memory and latency per window |
+| Sensor sampling + feature window | 10 to 50 ms |
+| Reflex decision and motor cut | **< 50 ms** (hardware overcurrent: microseconds) |
+| Edge anomaly score | 100 to 500 ms |
+| Upload features to cloud | 0.2 to 1 s |
+| Fault classification + severity | < 1 s |
+| Root-cause agent + graph | 2 to 10 s |
+| Customer popup | < 15 s from detection |
+| Havells ticket + recommendation | Seconds to minutes (async) |
+
+"Real time" here means: **the stop is instant and local**, the diagnosis is near-real-time, the human decision is asynchronous.
 
 ---
 
-## 15. Three-minute demo script
+## 12. Fail-safe principles
 
-| Time | Scene | What to say |
+- If a **safety-critical sensor fails**, the **model crashes**, or the **network drops**: Loop 1 keeps protecting the motor locally.
+- Use a **watchdog timer** on the MCU. If firmware hangs, the drive is disabled.
+- Defaults are always the **safe state** (motor off).
+- Protection is **layered**: hardware overcurrent, then MCU rules, then ML, then agents. Each layer works without the ones above it.
+- All events carry a timestamp and are buffered and delivered later if needed.
+
+---
+
+## 13. Suggested build plan
+
+| Phase | What to build | Outcome |
 |---|---|---|
-| 0:00 | Healthy motor | "The system stays quiet and logs no action. Healthy motors cost nothing." |
-| 0:45 | Inject a bearing fault | "Sentinel flags it, Diagnosis names the fault and shows the top features, and the Action Agent drafts the work order." |
-| 1:30 | **Inject a drive fault** | "Same ML output, but the gate overrides it. Here is the audit log showing which rule fired. The AI can recommend, but it can never touch protection." |
-| 2:20 | Trade-off slide | "Here is what I rejected and why." |
-| 2:50 | Close | "Validated on public data. A pilot is the next step." |
+| 1 | Sensors, MCU firmware, sensor-health checks, Loop 1 rules | Safe motor that stops on jam/overheat |
+| 2 | Data pipeline and healthy-data collection across modes and loads | Baseline "normal" |
+| 3 | Fault seeding experiments, feature engineering, anomaly model | Good vs bad filter |
+| 4 | Fault classifier, severity scoring | Labeled fault types |
+| 5 | Knowledge graph, root-cause agent, popup and service dashboard | Explainable diagnosis |
+| 6 | Recommendation agent with RAG, HITL workflow, feedback loop | Closed loop |
 
-The third scene is the one to rehearse most.
-
----
-
-## 16. Business framing for Havells
-
-> These points are hypotheses to verify against Havells' publicly stated products and services before presenting. They have not been confirmed here.
-
-| Theme | Argument |
-|---|---|
-| Service-led revenue | A monitoring option turns a one-time motor sale into recurring service and spares revenue |
-| Warranty cost | Early detection reduces failures inside the warranty period; the audit log supports claims |
-| Cost-fit hardware | Runs on a modest edge gateway, which suits price-sensitive markets |
-| Low-risk pilot | Works beside existing protection with no change to relays or approvals |
-| Factory use | The same classifier can support end-of-line vibration checks before dispatch |
-
-Tailor the lead point to the audience: motors team (end-of-line and product differentiation), IoT team (edge architecture and fleet scale), service team (recurring revenue and warranty).
+**Demo tip:** the most convincing live demo is a **jar jam** (instant stop, within 50 ms), a **blocked-vent** overheating warning with the root-cause graph, and a **bearing/imbalance** case flagged early by vibration before it becomes an emergency.
 
 ---
 
-## 17. 30-day build plan
+## 14. One-line summary
 
-| Week | Focus | Deliverables |
-|---|---|---|
-| 1 | Data and features | Dataset loaders, quality gate, feature pipeline, motor-level splits |
-| 2 | Models | LightGBM classifier, Isolation Forest, feature-importance view, baseline metrics |
-| 3 | Safety and action | Safety gate with full override test suite, Action Agent, audit log |
-| 4 | Presentation | Demo script, trade-off slides, one-page path to pilot |
+**Sense → Sensor health check → Edge features → Reflex rules (instant stop) ‖ Anomaly detection → Fault classification → Root-cause graph → Customer popup + Havells ticket → Recommendation → HITL → Feedback to model**
 
-**Exit criteria:** all gate tests pass, metrics reported on held-out motors, the demo runs end to end offline.
-
----
-
-## 18. Path from prototype to pilot
-
-1. Replace synthetic and public data with a pilot motor set and agreed labels.
-2. Replace read-only stubs (`relay_ok`, `drive_fault`, `comms_ok`, `within_oem_limits`) with real adapters.
-3. Obtain **protection-engineer sign-off** on the gate rule set.
-4. Run in shadow mode (no actions) and compare alerts with real maintenance records.
-5. Add a scheduled drift check once enough fleet data exists.
-6. Collect run-to-failure data deliberately; only then reconsider an RUL model.
-7. Evaluate a CNN challenger or autoencoder if measured misses justify the added complexity.
-
----
-
-## 19. Risks and limitations
-
-| Risk | Mitigation |
-|---|---|
-| Public data differs from real motors | State the claim as "validated on public data, pilot needed" |
-| Window-level leakage inflates accuracy | Enforce motor-level splits in the pipeline and test it |
-| False alarms erode trust | Early-exit healthy path, confidence floor, track false-alarm rate |
-| Gate rules incomplete | Protection-engineer review before any live use |
-| LLM produces misleading text | It sees only the gated object, cannot alter fields, and a human approves |
-| No RUL available | Say so openly and use the priority score |
-| Scope creep back to v1 | Treat every added component as needing evidence from measured misses |
-
----
-
-## 20. Glossary
-
-| Term | Meaning |
-|---|---|
-| CMMS | Computerised maintenance management system |
-| FFT | Fast Fourier transform, used to get frequency-band energy |
-| GBDT | Gradient-boosted decision trees |
-| Isolation Forest | Unsupervised anomaly detector that isolates outliers with random splits |
-| OEM limits | Operating limits set by the motor manufacturer |
-| OT | Operational technology (plant control networks) |
-| RUL | Remaining useful life |
-| Fallback | Forced safe state where ML output is ignored |
-| Motor-level split | Train/test split in which no motor appears in both sets |
-| Decision contract | The structured object passed from the safety gate to the Action Agent |
+The `‖` means safety runs **in parallel with** intelligence, never behind it.
