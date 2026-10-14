@@ -2,10 +2,10 @@ import { useReveal } from '../hooks/useReveal';
 
 // inner → outer: each layer works without the ones outside it
 const RINGS = [
-  { r: 62, label: 'HARDWARE OVERCURRENT', color: '#E31E24' },
-  { r: 104, label: 'MCU RULES', color: '#F97316' },
-  { r: 146, label: 'ML', color: '#F2A900' },
-  { r: 188, label: 'AGENTS', color: '#5B8DEF' },
+  { r: 82, label: 'HARDWARE OVERCURRENT', color: '#E31E24' },
+  { r: 118, label: 'MCU RULES', color: '#F97316' },
+  { r: 154, label: 'ML', color: '#F2A900' },
+  { r: 190, label: 'AGENTS', color: '#5B8DEF' },
 ];
 
 export default function DefenceRings() {
@@ -30,7 +30,7 @@ export default function DefenceRings() {
             }}
           >
             <circle cx={200} cy={200} r={ring.r} fill={ring.color} fillOpacity={0.1} stroke={ring.color} strokeWidth={2} />
-            <text fontSize={11} fontWeight={700} letterSpacing={2} fill={ring.color} fontFamily="JetBrains Mono, monospace">
+            <text fontSize={ring.r < 100 ? 10 : 11} fontWeight={700} letterSpacing={ring.r < 100 ? 1 : 2} fill={ring.color} fontFamily="JetBrains Mono, monospace">
               <textPath href={`#ring-${ring.r}`} startOffset="50%" textAnchor="middle">
                 {ring.label}
               </textPath>
