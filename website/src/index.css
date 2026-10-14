@@ -1,0 +1,93 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --ease: cubic-bezier(0.4, 0, 0.2, 1);
+  --red: #e31e24;
+  --amber: #f2a900;
+  --ok: #22c55e;
+  --ink: #0e0e10;
+  --paper: #f6f4ef;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  background: var(--ink);
+  color: var(--paper);
+  font-family: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+
+:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 3px;
+}
+
+/* status chip dot */
+@keyframes chip-pulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.6); opacity: 0.35; }
+}
+.chip-pulse::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: currentColor;
+  animation: chip-pulse 1.6s var(--ease) infinite;
+}
+
+/* root-cause trace: dashes flow from effect back toward cause */
+@keyframes trace-back {
+  to { stroke-dashoffset: 24; }
+}
+.trace-back {
+  stroke-dasharray: 8 4;
+  animation: trace-back 0.6s linear infinite;
+}
+
+@keyframes node-glow {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 0.9; }
+}
+.node-glow {
+  animation: node-glow 1.4s var(--ease) infinite;
+}
+
+@keyframes blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+.blink {
+  animation: blink 0.9s steps(2, start) infinite;
+}
+
+.scroll-x {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 150ms !important;
+    transition-delay: 0ms !important;
+  }
+}
+
+/* calibrate badge reads on both section tones */
+.tone-dark .dark-badge {
+  color: #f5c542;
+}
