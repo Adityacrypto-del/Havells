@@ -1,9 +1,8 @@
 .venv/
 __pycache__/
 **/__pycache__/
-data/*
-# the fault-only mixer-grinder database is tracked; everything else in data/ stays local
-!data/mixer/
+# all of data/ is tracked except the ESTOGU recordings (49 GB, files over GitHub's 100 MB limit)
+data/estogu/
 data/mixer/*.db-wal
 data/mixer/*.db-shm
 artifacts/
