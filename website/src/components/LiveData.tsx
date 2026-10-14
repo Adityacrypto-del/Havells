@@ -21,7 +21,7 @@ import RootCauseGraph from './RootCauseGraph';
 import TrendChart from './TrendChart';
 import WaveformPanel from './WaveformPanel';
 import Reveal from './Reveal';
-import { CalibrateBadge, Section, SectionHeader } from './ui';
+import { CalibrateBadge } from './ui';
 
 const SPEEDS = [0.5, 1, 4, 16];
 const CRITICAL_AFTER = 12; // same confident cause for 12 windows (3 s) → critical
@@ -52,7 +52,8 @@ function useFleet() {
   return { summary, scores, error };
 }
 
-export default function LiveData() {
+/** Recorded runs tab: replays fault runs from data/mixer/mixer.db. */
+export default function RecordedRuns() {
   const { summary, scores, error } = useFleet();
   const { user } = useAuth();
   const [fault, setFault] = useState('jar_jam');
@@ -225,20 +226,7 @@ export default function LiveData() {
   const target = f.target_rpm_mean ?? 0;
 
   return (
-    <Section id="live" tone="light" labelledBy="live-title">
-      <SectionHeader
-        id="live-title"
-        eyebrow="Live data · recorded fleet"
-        title={<>Real recordings,<br />streamed live</>}
-        intro={
-          <>
-            Fault runs from the project's SQLite database, replayed window by window as a device gateway would stream them. Edge rules flag symptoms,
-            Loop 1 trips come from the recorded controller, and the same root-cause agent as the simulator ranks causes. Compare it with the simulator's
-            ground truth.
-          </>
-        }
-      />
-
+    <>
       {error && (
         <p role="alert" className="mb-6 rounded-xl bg-[#E31E24]/10 px-4 py-3 text-sm text-[#B3171C]">
           {error}
@@ -550,6 +538,6 @@ export default function LiveData() {
           </div>
         </Reveal>
       )}
-    </Section>
+    </>
   );
 }

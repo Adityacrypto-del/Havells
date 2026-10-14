@@ -18,7 +18,8 @@ import Roadmap from './components/Roadmap';
 import Footer from './components/Footer';
 import { Section, SectionHeader } from './components/ui';
 import AuthPage from './components/AuthPage';
-import LiveData from './components/LiveData';
+import LivePage from './components/LivePage';
+import DatabasePage from './components/DatabasePage';
 import CustomerDashboard from './components/CustomerDashboard';
 import ServiceDashboard from './components/ServiceDashboard';
 import { ROUTES, useRoute, type RoutePath } from './hooks/useRoute';
@@ -38,7 +39,8 @@ const PAGES: Record<RoutePath, () => ReactNode> = {
   ),
   '/sensors': () => <SensorGrid />,
   '/simulator': () => <Simulator />,
-  '/live': () => <LiveData />,
+  '/live': () => <LivePage />,
+  '/database': () => <DatabasePage />,
   '/safety': () => (
     <>
       <ReflexTable />
