@@ -5,6 +5,7 @@ export const ROUTES = [
   { path: '/architecture', label: 'Architecture' },
   { path: '/sensors', label: 'Sensors' },
   { path: '/simulator', label: 'Simulator' },
+  { path: '/live', label: 'Live data' },
   { path: '/safety', label: 'Safety' },
   { path: '/agents', label: 'Agents' },
   { path: '/roadmap', label: 'Roadmap' },

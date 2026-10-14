@@ -44,6 +44,27 @@ central Havells queue. When a new centre signs up, customers in the central queu
 Calls respect consent, have a cooldown (10 min for stops, 6 h otherwise), and escalation always gets through.
 The server never stops or restarts a motor; it only learns about stops afterwards.
 
+## Live data: the recorded fleet (from the `model` branch)
+
+`#/live` streams real recordings from `data/mixer/mixer.db` (repo root), the fault-only SQLite database built by
+`database/import_synthetic.py` from the `synthetic_v1` dataset: 15 simulated BLDC mixer motors, 349 fault runs,
+22,290 feature windows (54 features, every 0.25 s) and 698 raw waveform files (`data/mixer/waveforms/*.npz`).
+
+| Endpoint | What |
+|---|---|
+| `GET /api/fleet/summary` | Counts, faults, thresholds |
+| `GET /api/fleet/runs?fault=&severity=` | Recorded runs |
+| `GET /api/fleet/runs/:id/stream?speed=1&from=0` | **Server-Sent Events**: one feature window per message at the recorded pace, with edge symptoms and Loop 1 trips |
+| `GET /api/fleet/runs/:id/waveform?kind=fast` | Raw 3.2 kHz vibration + phase current, min/max decimated (`server/npz.ts` reads `.npz` without Python) |
+| `GET /api/fleet/evaluation` | Agreement of the edge rules + root-cause agent with the simulator's ground truth, per fault |
+
+The database is opened **read-only**. Edge thresholds in `server/fleet.ts` were chosen from this dataset's
+per-fault feature distributions (🔧 recalibrate on real hardware). Loop 1 stops come from the recorded
+controller trips (`operating_phase = 'tripped'`), explained by the README §5.2 rules. Windows whose
+data-quality label is not `valid` never feed the diagnosis. Logged-in customers can tick
+**Report to my account** to send the replay through the same alert policy (popup, Havells notification,
+call), labelled "recorded replay". Override paths with `MIXER_DB` and `MIXER_WAVEFORMS`.
+
 ## Voice agent: ElevenLabs + Twilio
 
 Calls use ElevenLabs' native Twilio integration (`POST /v1/convai/twilio/outbound-call`), with the
@@ -83,8 +104,8 @@ assistant gets a WebRTC conversation token from `GET /api/agent/session` using t
 |---|---|
 | `src/data/project.ts` | All page content. Taken from the project README. Edit text here, not in components. |
 | `src/sim/engine.ts` | Simulator physics, Loop 1 reflex rules, root-cause scoring. No React. |
-| `server/` | API: `index.ts` routes, `policy.ts` alert rules, `callAgent.ts` ElevenLabs/Twilio, `locality.ts` centre assignment, `db.ts` schema. Data in `server/data/` (git-ignored). |
-| `src/App.tsx` | Page map. Hash routes: `#/`, `#/architecture`, `#/sensors`, `#/simulator`, `#/safety`, `#/agents`, `#/roadmap`, plus `#/login`, `#/signup`, `#/customer`, `#/service`. |
+| `server/` | API: `index.ts` routes, `fleet.ts` + `npz.ts` + `evaluate.ts` recorded-fleet streaming, `policy.ts` alert rules, `callAgent.ts` ElevenLabs/Twilio, `locality.ts` centre assignment, `db.ts` schema. Data in `server/data/` (git-ignored). |
+| `src/App.tsx` | Page map. Hash routes: `#/`, `#/architecture`, `#/sensors`, `#/simulator`, `#/live`, `#/safety`, `#/agents`, `#/roadmap`, plus `#/login`, `#/signup`, `#/customer`, `#/service`. |
 | `src/hooks/useRoute.ts` | Tiny hash router + the route list the navbar, footer and prev/next links use. |
 | `src/components/` | One file per section (Hero, ArchitectureFlow, Simulator, …). |
 | `src/hooks/` | Router, count-up, reveal-on-scroll, rAF loop, mobile/reduced-motion. |

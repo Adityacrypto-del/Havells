@@ -21,7 +21,7 @@ export default function Navbar({ route }: { route: RoutePath }) {
           </span>
         </a>
 
-        <ul className="ml-auto hidden items-center gap-1 text-sm font-medium lg:flex">
+        <ul className="ml-auto hidden items-center gap-0.5 text-sm font-medium xl:flex">
           {ROUTES.slice(1).map(r => {
             const active = r.path === route;
             return (
@@ -41,7 +41,7 @@ export default function Navbar({ route }: { route: RoutePath }) {
           })}
         </ul>
 
-        <div className="hidden items-center gap-2 lg:flex">
+        <div className="hidden items-center gap-2 xl:flex">
           {user && dash ? (
             <>
               <a
@@ -69,7 +69,7 @@ export default function Navbar({ route }: { route: RoutePath }) {
 
         <button
           type="button"
-          className="ml-auto grid h-10 w-10 place-items-center rounded-full hover:bg-white/10 lg:hidden"
+          className="ml-auto grid h-10 w-10 place-items-center rounded-full hover:bg-white/10 xl:hidden"
           aria-label={open ? 'Close menu' : 'Open menu'}
           aria-expanded={open}
           aria-controls="mobile-menu"
@@ -79,7 +79,7 @@ export default function Navbar({ route }: { route: RoutePath }) {
         </button>
       </nav>
 
-      <div id="mobile-menu" hidden={!open} className="border-t border-white/10 lg:hidden">
+      <div id="mobile-menu" hidden={!open} className="border-t border-white/10 xl:hidden">
         <ul className="mx-auto flex max-w-6xl flex-col px-4 py-2">
           {ROUTES.map(r => {
             const active = r.path === route;

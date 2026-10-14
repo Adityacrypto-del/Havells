@@ -49,7 +49,9 @@ function IncidentCard({ i, onChanged }: { i: Incident; onChanged: () => void }) 
             <OctagonX aria-hidden className="h-3.5 w-3.5" /> Motor stopped by Loop 1
           </span>
         ) : null}
-        {i.source === 'simulator' && <span className="rounded-full border border-white/20 px-2.5 py-0.5 text-[10px] uppercase tracking-wider opacity-70">Simulated</span>}
+        {i.source !== 'device' && (
+          <span className="rounded-full border border-white/20 px-2.5 py-0.5 text-[10px] uppercase tracking-wider opacity-70">{i.source === 'replay' ? 'Recorded replay' : 'Simulated'}</span>
+        )}
         {!i.havells_notified && <span className="rounded-full border border-white/20 px-2.5 py-0.5 text-[10px] uppercase tracking-wider opacity-70">Early warning</span>}
         <span className="ml-auto font-mono text-xs opacity-60">
           {i.ticket} · {i.status}

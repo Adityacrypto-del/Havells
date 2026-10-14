@@ -138,7 +138,7 @@ export default function CustomerDashboard() {
               <div className="flex-1">
                 <p className="text-xs font-semibold uppercase tracking-wider" style={{ color: s.color }}>
                   {s.label} · {i.ticket}
-                  {i.source === 'simulator' && ' · simulated'}
+                  {i.source === 'simulator' ? ' · simulated' : i.source === 'replay' ? ' · recorded replay' : ''}
                 </p>
                 <p id={`pop-${i.id}`} className="mt-1 text-[15px] font-medium leading-snug">
                   {i.message.popup}

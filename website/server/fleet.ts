@@ -64,13 +64,26 @@ export interface Edge {
   tempWarn: boolean;
 }
 
-/** Loop 1 rule that explains a controller trip, from the window where it happened (README §5.2 order). */
+const PEAK_KEYS = ['winding_temp_c', 'vib_overall_rms_g', 'rpm_deviation_frac', 'i_rms_max_a'];
+const peak = (a: Record<string, number>, b: Record<string, number>) => {
+  const out = { ...b };
+  for (const k of PEAK_KEYS) out[k] = Math.max(a[k] ?? -Infinity, b[k] ?? -Infinity);
+  return out;
+};
+
+/**
+ * Loop 1 rule that explains a controller trip (README §5.2). Physical limits are checked before
+ * blaming a sensor: a stop is the safe direction, and a violent stall can itself make the
+ * data-quality check flag the window (e.g. "noise_burst").
+ */
 export function tripRuleFor(f: Record<string, number>, sensorOk: boolean): string {
-  if (!sensorOk) return 'Sensor critical failure';
+  const imax = f.i_rms_max_a ?? 0;
+  const dev = f.rpm_deviation_frac ?? 0;
   if ((f.winding_temp_c ?? 0) >= THRESHOLDS.tempStopC) return 'Winding over-temperature';
+  if ((dev >= THRESHOLDS.rpmDropFrac && imax >= THRESHOLDS.stallCurrentPeakA) || dev >= 0.7) return 'Stall / jam';
   if ((f.vib_overall_rms_g ?? 0) >= THRESHOLDS.severeVibG) return 'Severe vibration';
-  if ((f.rpm_deviation_frac ?? 0) >= THRESHOLDS.rpmDropFrac || (f.i_rms_max_a ?? 0) >= THRESHOLDS.stallCurrentPeakA) return 'Stall / jam';
-  if ((f.i_rms_max_a ?? 0) >= THRESHOLDS.overloadCurrentPeakA) return 'Sustained overload';
+  if (imax >= THRESHOLDS.overloadCurrentPeakA) return 'Sustained overload';
+  if (!sensorOk) return 'Sensor critical failure';
   return 'Protective trip';
 }
 
@@ -169,16 +182,12 @@ export function runPackets(runId: number): { run: Row; labels: Row[]; packets: P
   if (!d) return null;
   const run = d.prepare('SELECT * FROM runs WHERE run_id = ?').get(runId) as Row | undefined;
   if (!run) return null;
-  const labels = d.prepare('SELECT fault_code, severity, source, notes FROM labels WHERE run_id = ?').all(runId) as Row[];
+  const labels = d.prepare('SELECT fault_code, severity, source, notes, start_ts, end_ts FROM labels WHERE run_id = ?').all(runId) as Row[];
   const windows = d
-    .prepare(
-      `SELECT w.window_id, w.ts, w.window_ms, w.operating_phase, w.quality_label, lw.fault_code, lw.severity
-       FROM feature_windows w LEFT JOIN labelled_windows lw USING (window_id)
-       WHERE w.run_id = ? ORDER BY w.ts`,
-    )
+    .prepare('SELECT window_id, ts, window_ms, operating_phase, quality_label FROM feature_windows WHERE run_id = ? ORDER BY ts')
     .all(runId) as Row[];
   const values = d
-    .prepare('SELECT v.window_id, v.name, v.value FROM feature_values v JOIN feature_windows w USING (window_id) WHERE w.run_id = ?')
+    .prepare('SELECT window_id, name, value FROM feature_values WHERE window_id IN (SELECT window_id FROM feature_windows WHERE run_id = ?)')
     .all(runId) as { window_id: number; name: string; value: number | null }[];
   const byWindow = new Map<number, Record<string, number>>();
   for (const v of values) {
@@ -186,25 +195,41 @@ export function runPackets(runId: number): { run: Row; labels: Row[]; packets: P
     if (!m) byWindow.set(v.window_id, (m = {}));
     if (v.value !== null) m[v.name] = v.value;
   }
+  // Same rule as the labelled_windows view, without scanning the whole database:
+  // a run label covers [start_ts, end_ts) (NULL = open); windows with conflicting labels are ambiguous.
+  const truthAt = (ts: number) => {
+    const hits = labels.filter(l => (l.start_ts == null || ts >= Number(l.start_ts)) && (l.end_ts == null || ts < Number(l.end_ts)));
+    const codes = new Set(hits.map(h => h.fault_code));
+    return codes.size === 1 ? hits[0] : null;
+  };
   let latched: string | null = null;
+  let prevF: Record<string, number> = {};
   const packets = windows.map((w, i) => {
     const f = byWindow.get(w.window_id as number) ?? {};
     const phase = String(w.operating_phase ?? 'unknown');
     const quality = String(w.quality_label ?? 'valid');
-    const edge = edgeFor(f, phase, quality, latched);
+    // the event that trips the controller often peaks in the window just before the trip is recorded
+    const onset = phase === 'tripped' && !latched ? tripRuleFor(peak(prevF, f), quality === 'valid') : null;
+    const edge = edgeFor(f, phase, quality, latched ?? onset);
     latched = edge.tripped ? edge.tripRule : null;
+    prevF = f;
+    const truth = truthAt(Number(w.ts));
     return {
       i,
       n: windows.length,
       ts: Number(w.ts),
       windowMs: Number(w.window_ms),
       phase,
-      truth: (w.fault_code as string) ?? null,
-      truthSeverity: (w.severity as string) ?? null,
+      truth: (truth?.fault_code as string) ?? null,
+      truthSeverity: (truth?.severity as string) ?? null,
       f,
       edge,
     };
   });
+  for (const l of labels) {
+    delete l.start_ts;
+    delete l.end_ts;
+  }
   return { run, labels, packets };
 }
 

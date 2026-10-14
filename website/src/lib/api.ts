@@ -79,7 +79,7 @@ export interface Incident {
   event_count: number;
   confidence: number | null;
   evidence: string | null;
-  source: 'device' | 'simulator';
+  source: 'device' | 'simulator' | 'replay';
   status: 'open' | 'acknowledged' | 'scheduled' | 'resolved';
   havells_notified: number;
   popup_shown_at: string | null;
@@ -138,3 +138,86 @@ export const CAUSE_LABEL: Record<string, string> = {
   SUPP: 'Low bus voltage',
 };
 export const causeLabel = (c: string) => CAUSE_LABEL[c] ?? c;
+
+// ---- recorded fleet (data/mixer/mixer.db) ----
+export type Symptom = 'TEMP' | 'CUR' | 'VIB' | 'VIB1' | 'RPMD';
+
+export interface FleetSummary {
+  dataset: string;
+  synthetic: boolean;
+  devices: number;
+  runs: number;
+  windows: number;
+  features: number;
+  waveforms: number;
+  splits: { split: string; runs: number }[];
+  faults: { code: string; name: string; category: string; runs: number; windows: number }[];
+  thresholds: Record<string, number>;
+}
+
+export interface FleetRun {
+  run_id: number;
+  device_id: string;
+  jar_type: string | null;
+  speed_setting: string | null;
+  split: string | null;
+  source_ref: string | null;
+  faults: string;
+  severity: string | null;
+  windows: number;
+  duration_s: number;
+  waveforms: number;
+}
+
+export interface Edge {
+  symptoms: Partial<Record<Symptom, number>>;
+  sensorOk: boolean;
+  quality: string;
+  tripped: boolean;
+  tripRule: string | null;
+  tempWarn: boolean;
+}
+
+export interface Packet {
+  i: number;
+  n: number;
+  ts: number;
+  windowMs: number;
+  phase: string;
+  truth: string | null;
+  truthSeverity: string | null;
+  f: Record<string, number>;
+  edge: Edge;
+}
+
+export interface Waveform {
+  startTs: number;
+  sampleRateHz: number;
+  nSamples: number;
+  durationS: number;
+  /** min/max envelope pairs: [lo0, hi0, lo1, hi1, …] */
+  channels: Record<string, number[]>;
+}
+
+export interface FaultScore {
+  fault: string;
+  windows: number;
+  correct: number;
+  uncertain: number;
+  missed: number;
+  wrong: number;
+  runs: number;
+  runsCaught: number;
+}
+
+export const FAULT_NAME: Record<string, string> = {
+  bearing_wear: 'Bearing wear',
+  blocked_ventilation: 'Blocked ventilation',
+  imbalance: 'Imbalance / blade damage',
+  jar_jam: 'Jar jam',
+  overload: 'Overload',
+  sensor_fault: 'Monitoring sensor fault',
+};
+/** dataset fault code → knowledge-graph root */
+export const FAULT_ROOT: Record<string, string> = { bearing_wear: 'BRG', blocked_ventilation: 'VENT', imbalance: 'IMB', overload: 'OVL' };
+export const faultName = (c: string) => FAULT_NAME[c] ?? c.replace(/_/g, ' ');

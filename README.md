@@ -313,3 +313,17 @@ flowchart LR
 **Sense → Sensor health check → Edge features → Reflex rules (instant stop) ‖ Anomaly detection → Fault classification → Root-cause graph → Customer popup + Havells ticket → Recommendation → HITL → Feedback to model**
 
 The `‖` means safety runs **in parallel with** intelligence, never behind it.
+---
+
+## 15. Repository map
+
+| Path | What |
+|---|---|
+| `website/` | Project website, accounts, alert policy, ElevenLabs/Twilio call agent, live fleet replay. See `website/README.md`. |
+| `data/mixer/mixer.db`, `data/mixer/waveforms/` | Fault-only SQLite database (schema in `database/schema.sql`) built from the `synthetic_v1` dataset, plus raw waveforms. |
+| `database/` | Database access (`db.py`), live fault capture (`fault_capture.py`: rolling pre-fault buffer, saves only around faults), importer, tests. |
+| `models/`, `py files/`, `dataset_loaders.py` | Feature engineering, classifiers and the UOEMD/ESTOGU model comparison. Details in `docs/MODEL_PIPELINE.md`. |
+
+Python: `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt`, then
+`.venv/bin/python -m unittest database.test_database tests.test_dataset_loaders tests.test_model_comparison`.
+On macOS, LightGBM also needs `brew install libomp`.
