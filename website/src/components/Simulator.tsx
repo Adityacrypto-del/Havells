@@ -320,8 +320,12 @@ export default function Simulator() {
           </div>
           <div className="flex flex-col gap-3">
             <h3 className="text-sm font-semibold uppercase tracking-[0.16em] opacity-80">Ranked causes</h3>
-            {diag.ranked.length === 0 ? (
+            {diag.observed.length === 0 ? (
               <p className="rounded-2xl border border-white/10 p-4 text-sm opacity-70">No anomaly. Store features only.</p>
+            ) : diag.ranked.length === 0 ? (
+              <p className="rounded-2xl border border-[#F2A900]/60 bg-[#F2A900]/10 p-4 text-sm">
+                {evidenceSentence(diag)}. <strong className="text-[#F5C542]">Uncertain, service inspection needed.</strong>
+              </p>
             ) : (
               <ol className="flex flex-col gap-2">
                 {diag.ranked.map((r, i) => (

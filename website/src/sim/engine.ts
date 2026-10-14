@@ -304,8 +304,8 @@ const SYMPTOM_TEXT: Partial<Record<GraphNode, string>> = {
 };
 
 export function evidenceSentence(d: Diagnosis): string {
-  if (!d.top) return 'No symptoms above baseline.';
   const parts = d.observed.map(k => SYMPTOM_TEXT[k] ?? GRAPH_LABELS[k]).join(', ');
+  if (!d.top) return d.observed.length ? `${parts} → no known cause in the graph explains this` : 'No symptoms above baseline.';
   const n = d.observed.length;
   const k = d.top.explained.length;
   const label = GRAPH_LABELS[d.top.root];
