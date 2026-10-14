@@ -125,6 +125,9 @@ const CAUSE_TEXT: Record<string, { title: string; todo: string }> = {
   SUPP: { title: 'low supply voltage', todo: 'Try a different socket; avoid using it during voltage drops.' },
   'Stall / jam': { title: 'the jar jammed and the motor stopped itself', todo: 'Unplug it, clear the jar, then restart it manually.' },
   'Winding over-temperature': { title: 'the motor got too hot and stopped itself', todo: 'Unplug it and let it cool down before restarting it manually.' },
+  'Severe vibration': { title: 'severe vibration and the motor stopped itself', todo: 'Unplug it and check that the jar and blade are seated correctly before restarting it manually.' },
+  'Sustained overload': { title: 'the motor was overloaded for too long and stopped itself', todo: 'Unplug it, reduce the load in the jar, then restart it manually.' },
+  'Sensor critical failure': { title: 'a safety sensor stopped responding, so the motor stopped itself', todo: 'Do not use it until our technician has checked it.' },
 };
 
 export function describe(cause: string, kind: EventKind) {

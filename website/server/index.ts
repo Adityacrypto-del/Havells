@@ -25,6 +25,11 @@ import { AGENT_ID, callsConfigured, conversationToken } from './callAgent.ts';
 import { describe, type EventKind } from './policy.ts';
 import { fleetDb, listRuns, runPackets, runWaveform, summary, type Packet } from './fleet.ts';
 import { evaluate } from './evaluate.ts';
+import { FAULTS, inject, manualRestart, setAuto, snapshot, startLiveFleet, subscribe, type FaultCode } from './liveFleet.ts';
+import { LIVE_DB, liveDb } from './liveDb.ts';
+import { MIXER_DB } from './fleet.ts';
+import { statSync } from 'node:fs';
+import type { DatabaseSync } from 'node:sqlite';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const DIST = fileURLToPath(new URL('../dist/', import.meta.url));
@@ -433,6 +438,128 @@ route('GET', '/api/fleet/runs/:id/stream', (req, res, [id]) => {
   tick();
 });
 
+
+// ---- live fleet: virtual motors generating data now (fault-only storage in data/mixer/live.db) ----
+route('GET', '/api/live/stream', (req, res) => {
+  res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+  res.write('retry: 2000\n\n');
+  const send1 = (snap: unknown) => res.write(`data: ${JSON.stringify(snap)}\n\n`);
+  send1(snapshot());
+  const off = subscribe(send1);
+  req.on('close', off);
+});
+
+route('POST', '/api/live/auto', async (req, res) => {
+  const b = await readJson(req);
+  setAuto(b.on === true);
+  send(res, 200, { autoFaults: b.on === true });
+});
+
+route('POST', '/api/live/motors/(LIVE_\\d{3})/inject', async (req, res, [id]) => {
+  const b = await readJson(req);
+  if (!FAULTS.includes(b.fault as FaultCode)) throw bad(`fault must be one of ${FAULTS.join(', ')}`);
+  const sev = b.severity === 'low' || b.severity === 'medium' ? b.severity : 'high';
+  const err = inject(id, b.fault as FaultCode, sev);
+  if (err) throw new HttpError(409, err);
+  send(res, 200, { ok: true });
+});
+
+route('POST', '/api/live/motors/(LIVE_\\d{3})/restart', (_req, res, [id]) => {
+  const err = manualRestart(id);
+  if (err) throw new HttpError(409, err);
+  send(res, 200, { ok: true });
+});
+
+// ---- database browser (read-only queries on both SQLite files) ----
+const dbFor = (name: string): { db: DatabaseSync; path: string } => {
+  if (name === 'live') return { db: liveDb(), path: LIVE_DB };
+  const d = fleetDb();
+  if (!d) throw new HttpError(404, 'Recorded dataset database not found');
+  return { db: d, path: MIXER_DB };
+};
+const tableNames = (d: DatabaseSync) =>
+  (d.prepare("SELECT name, type FROM sqlite_master WHERE type IN ('table','view') AND name NOT LIKE 'sqlite_%' ORDER BY type, name").all() as { name: string; type: string }[]);
+
+route('GET', '/api/db/(live|recorded)/info', (_req, res, [name]) => {
+  const { db: d, path } = dbFor(name);
+  let size = 0;
+  try {
+    size = statSync(path).size;
+  } catch {}
+  const tables = tableNames(d)
+    .filter(t => t.type === 'table')
+    .map(t => ({ name: t.name, rows: Number((d.prepare(`SELECT COUNT(*) AS n FROM "${t.name}"`).get() as { n: number }).n) }));
+  send(res, 200, { name, path, sizeBytes: size, tables, views: tableNames(d).filter(t => t.type === 'view').map(t => t.name) });
+});
+
+route('GET', '/api/db/(live|recorded)/events', (req, res, [name]) => {
+  const { db: d } = dbFor(name);
+  const limit = Math.min(200, Math.max(1, Number(new URL(req.url!, 'http://x').searchParams.get('limit')) || 50));
+  const events = d
+    .prepare(
+      `SELECT e.event_id, e.device_id, e.ts, e.loop, e.kind, e.severity, e.rule, e.motor_stopped,
+              (SELECT COUNT(*) FROM feature_windows w WHERE w.event_id = e.event_id) AS windows,
+              (SELECT fault_code FROM diagnoses g WHERE g.event_id = e.event_id ORDER BY confidence DESC LIMIT 1) AS diagnosis,
+              (SELECT confidence FROM diagnoses g WHERE g.event_id = e.event_id ORDER BY confidence DESC LIMIT 1) AS confidence,
+              (SELECT w.event_id FROM feature_windows w WHERE w.device_id = e.device_id AND w.ts <= e.ts + 0.001 AND w.event_id IS NOT NULL
+                 ORDER BY w.ts DESC LIMIT 1) AS recording
+       FROM events e ORDER BY e.event_id DESC LIMIT ?`,
+    )
+    .all(limit);
+  send(res, 200, { events });
+});
+
+route('GET', '/api/db/(live|recorded)/events/:id', (_req, res, [name, idStr]) => {
+  const { db: d } = dbFor(name);
+  const id = Number(idStr);
+  const event = d.prepare('SELECT * FROM events WHERE event_id = ?').get(id) as Record<string, unknown> | undefined;
+  if (!event) throw new HttpError(404, 'Event not found');
+  // A fault raised during an ongoing recording extends it; its windows stay linked to the first event
+  // (database/fault_capture.py). Show that recording's windows.
+  const own = (d.prepare('SELECT COUNT(*) AS n FROM feature_windows WHERE event_id = ?').get(id) as { n: number }).n;
+  const rec = own
+    ? id
+    : ((d
+        .prepare('SELECT event_id FROM feature_windows WHERE device_id = ? AND ts <= ? AND event_id IS NOT NULL ORDER BY ts DESC LIMIT 1')
+        .get(event.device_id as string, (event.ts as number) + 0.001) as { event_id: number } | undefined)?.event_id ?? id);
+  const windows = d
+    .prepare('SELECT window_id, ts, operating_phase, quality_label, operating_mode, speed_setting FROM feature_windows WHERE event_id = ? ORDER BY ts')
+    .all(rec) as Record<string, unknown>[];
+  const KEY = ['rpm_mean', 'target_rpm_mean', 'i_rms_mean_a', 'i_rms_max_a', 'winding_temp_c', 'vib_overall_rms_g', 'vib_1x_g', 'vib_hf_residual_g'];
+  const vals = d
+    .prepare(`SELECT window_id, name, value FROM feature_values WHERE window_id IN (SELECT window_id FROM feature_windows WHERE event_id = ?) AND name IN (${KEY.map(() => '?').join(',')})`)
+    .all(rec, ...KEY) as { window_id: number; name: string; value: number }[];
+  const byW = new Map<number, Record<string, number>>();
+  for (const v of vals) (byW.get(v.window_id) ?? byW.set(v.window_id, {}).get(v.window_id)!)[v.name] = v.value;
+  const labelAt = d.prepare('SELECT fault_code, severity FROM labels WHERE device_id = ? AND start_ts <= ? AND (end_ts IS NULL OR end_ts > ?) LIMIT 1');
+  const rows = windows.map(w => ({ ...w, features: byW.get(w.window_id as number) ?? {}, truth: labelAt.get(event.device_id as string, w.ts as number, w.ts as number) ?? null }));
+  send(res, 200, {
+    event,
+    recording: rec,
+    windows: rows,
+    diagnoses: d.prepare('SELECT * FROM diagnoses WHERE event_id = ?').all(id),
+    rootCauses: d.prepare('SELECT r.*, n.label FROM root_causes r JOIN kg_nodes n USING (node_id) WHERE event_id = ? ORDER BY rank').all(id),
+    notifications: d.prepare('SELECT * FROM notifications WHERE event_id = ?').all(id),
+    audit: d.prepare('SELECT * FROM audit_log WHERE target = ? ORDER BY audit_id').all(`event:${id}`),
+  });
+});
+
+route('GET', '/api/db/(live|recorded)/tables/([a-z_]+)', (req, res, [name, table]) => {
+  const { db: d } = dbFor(name);
+  if (!tableNames(d).some(t => t.name === table)) throw new HttpError(404, 'Unknown table');
+  const url = new URL(req.url!, 'http://x');
+  const limit = Math.min(200, Math.max(1, Number(url.searchParams.get('limit')) || 50));
+  const offset = Math.max(0, Number(url.searchParams.get('offset')) || 0);
+  const total = Number((d.prepare(`SELECT COUNT(*) AS n FROM "${table}"`).get() as { n: number }).n);
+  let rows: unknown[];
+  try {
+    rows = d.prepare(`SELECT * FROM "${table}" ORDER BY rowid DESC LIMIT ? OFFSET ?`).all(limit, offset);
+  } catch {
+    rows = d.prepare(`SELECT * FROM "${table}" ORDER BY 1 DESC LIMIT ? OFFSET ?`).all(limit, offset); // WITHOUT ROWID tables, views
+  }
+  send(res, 200, { table, total, limit, offset, rows });
+});
+
 // ---- real device (or bridge) reporting with its device key ----
 route('POST', '/api/device/events', async (req, res) => {
   const key = req.headers['x-device-key'];
@@ -523,5 +650,11 @@ createServer(async (req, res) => {
     send(res, 500, { error: 'Server error' });
   }
 }).listen(PORT, () => {
+  try {
+    startLiveFleet();
+    console.log(`Live fleet generating data · fault-only storage in ${LIVE_DB}`);
+  } catch (e) {
+    console.error('Live fleet not started:', (e as Error).message);
+  }
   console.log(`Havells API on http://localhost:${PORT}  ·  calls: ${callsConfigured() ? 'LIVE (ElevenLabs + Twilio)' : 'DRY-RUN'}`);
 });

@@ -14,3 +14,8 @@ website/node_modules/
 website/dist/
 website/server/.env
 website/server/data/
+
+# live fault database written by the website (website/server/liveFleet.ts)
+data/mixer/live.db
+data/mixer/live.db-wal
+data/mixer/live.db-shm
