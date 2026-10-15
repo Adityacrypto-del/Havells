@@ -17,9 +17,15 @@ CREATE TABLE IF NOT EXISTS agent_settings (
 
 // 🔧 Starting choices. The dashboard lists the models your key can actually use.
 export const DEFAULT_MODELS = {
-  fast: process.env.GEMINI_MODEL ?? 'gemini-2.5-flash',
-  reasoning: process.env.GEMINI_REASONING_MODEL ?? 'gemini-2.5-pro',
+  fast: process.env.GEMINI_MODEL ?? 'gemini-3.5-flash',
+  reasoning: process.env.GEMINI_REASONING_MODEL ?? 'gemini-3.1-pro-preview',
 };
+
+/** Tried in order when the chosen model is retired, out of quota or overloaded (404 / 429 / 503). */
+export const FALLBACK_MODELS = (process.env.GEMINI_FALLBACK_MODELS ?? 'gemini-3.5-flash,gemini-2.5-flash')
+  .split(',')
+  .map(s => s.trim())
+  .filter(Boolean);
 export type ModelTier = keyof typeof DEFAULT_MODELS;
 
 const get = (key: string) => (db.prepare('SELECT value FROM agent_settings WHERE key = ?').get(key) as { value: string } | undefined)?.value ?? null;
