@@ -67,6 +67,7 @@ body {
 }
 .hero-progress {
   animation-name: hero-progress;
+  animation-duration: var(--hero-ms, 2000ms);
   animation-timing-function: linear;
   animation-fill-mode: forwards;
 }
@@ -88,6 +89,10 @@ body {
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
+  }
+  /* the hero timer drives auto-rotation, so it keeps its real duration */
+  .hero-progress {
+    animation-duration: var(--hero-ms, 2000ms) !important;
   }
   *,
   *::before,

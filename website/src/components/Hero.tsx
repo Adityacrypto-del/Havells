@@ -36,7 +36,7 @@ export const STAGES: Stage[] = [
 const N = STAGES.length;
 const EASE = 'cubic-bezier(0.4,0,0.2,1)';
 const SWIPE_PX = 50;
-const AUTOPLAY_MS = 5000; // time on each stage
+const AUTOPLAY_MS = 2000; // time on each stage
 
 // White text fails contrast on the amber stage, so it switches to near-black.
 const fgFor = (s: Stage) => (s.bg === '#F2A900' ? '#111' : '#fff');
@@ -49,14 +49,22 @@ export default function Hero() {
   const reduced = useReducedMotion();
   const [activeIndex, setActiveIndex] = useState(0);
   const touchX = useRef<number | null>(null);
-  // auto-rotation: paused by hover/focus, a hidden tab, the pause button, or reduced-motion preference
-  const [hovered, setHovered] = useState(false);
+  // auto-rotation: always on; stops only with the pause button or while the browser tab is hidden
   const [userPaused, setUserPaused] = useState(false);
   const [tabHidden, setTabHidden] = useState(false);
-  const autoplay = !reduced && !userPaused;
-  const running = autoplay && !hovered && !tabHidden;
+  const autoplay = !userPaused;
+  const running = autoplay && !tabHidden;
 
-  const go = (delta: number) => setActiveIndex(i => (i + delta + N) % N);
+  // bumps on every manual move so the progress timer restarts from zero
+  const [timerKey, setTimerKey] = useState(0);
+  const go = (delta: number, manual = false) => {
+    setActiveIndex(i => (i + delta + N) % N);
+    if (manual) setTimerKey(k => k + 1);
+  };
+  const jump = (i: number) => {
+    setActiveIndex(i);
+    setTimerKey(k => k + 1);
+  };
 
   useEffect(() => {
     const onVis = () => setTabHidden(document.hidden);
@@ -69,8 +77,8 @@ export default function Hero() {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
       if (t.closest('input, textarea, select, [contenteditable="true"]')) return;
-      if (e.key === 'ArrowRight') go(1);
-      if (e.key === 'ArrowLeft') go(-1);
+      if (e.key === 'ArrowRight') go(1, true);
+      if (e.key === 'ArrowLeft') go(-1, true);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -85,15 +93,11 @@ export default function Hero() {
       aria-label={`${PROJECT.title}: overview`}
       className="relative w-full overflow-hidden"
       style={{ height: 'calc(100svh - 56px)', minHeight: 560, backgroundColor: stage.bg, transition: `background-color 650ms ${EASE}` }}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-      onFocus={() => setHovered(true)}
-      onBlur={e => !e.currentTarget.contains(e.relatedTarget as Node) && setHovered(false)}
       onTouchStart={e => (touchX.current = e.touches[0].clientX)}
       onTouchEnd={e => {
         if (touchX.current === null) return;
         const dx = e.changedTouches[0].clientX - touchX.current;
-        if (Math.abs(dx) > SWIPE_PX) go(dx < 0 ? 1 : -1);
+        if (Math.abs(dx) > SWIPE_PX) go(dx < 0 ? 1 : -1, true);
         touchX.current = null;
       }}
     >
@@ -202,7 +206,7 @@ export default function Hero() {
                 role="tab"
                 aria-selected={on}
                 aria-label={`Stage ${i + 1}: ${s.title}`}
-                onClick={() => setActiveIndex(i)}
+                onClick={() => jump(i)}
                 className="grid h-6 place-items-center"
                 style={{ width: on ? 44 : 20, transition: `width 300ms ${EASE}` }}
               >
@@ -212,10 +216,10 @@ export default function Hero() {
                   {/* fill: grows over AUTOPLAY_MS, then advances to the next stage */}
                   {on && autoplay && (
                     <span
-                      key={activeIndex}
+                      key={`${activeIndex}-${timerKey}`}
                       aria-hidden
                       className="hero-progress absolute inset-0 origin-left"
-                      style={{ background: fg, animationDuration: `${AUTOPLAY_MS}ms`, animationPlayState: running ? 'running' : 'paused' }}
+                      style={{ background: fg, ['--hero-ms' as string]: `${AUTOPLAY_MS}ms`, animationPlayState: running ? 'running' : 'paused' }}
                       onAnimationEnd={() => go(1)}
                     />
                   )}
@@ -224,7 +228,7 @@ export default function Hero() {
             );
           })}
         </div>
-        {!reduced && (
+        {(
           <button
             type="button"
             onClick={() => setUserPaused(p => !p)}
