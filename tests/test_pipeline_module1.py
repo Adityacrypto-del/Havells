@@ -294,8 +294,13 @@ def test_feature_schema_versioned_and_label_free():
 
 def test_offline_loader_validates_and_reports_corruption(tmp_path):
     import shutil
+    from pathlib import Path
+    # needs raw recordings (git-ignored): generate them with havells_monitor.synthetic_data.dataset_generator
+    have = [d for d in ("datasets/synthetic_v2", "datasets/synthetic_v1") if any((Path(d) / "sensor_samples").glob("*_slow.csv.gz"))]
+    if not have:
+        pytest.skip("no raw sensor_samples in datasets/; run python -m havells_monitor.synthetic_data.dataset_generator")
     root = tmp_path / "ds"
-    src = DatasetLoader("datasets/synthetic_v1").root
+    src = DatasetLoader(have[0]).root
     root.mkdir()
     for f in ("recordings.csv", "plans.jsonl", "splits.json", "dataset_manifest.json"):
         shutil.copy(src / f, root / f)
