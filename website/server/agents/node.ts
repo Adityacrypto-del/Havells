@@ -1,5 +1,5 @@
 import { isGraphInterrupt } from '@langchain/langgraph';
-import { stepFailed, stepFinished, stepStarted, type AgentResult } from './store.ts';
+import { stepAwaiting, stepFailed, stepFinished, stepStarted, type AgentResult } from './store.ts';
 
 /**
  * Wraps an agent as a LangGraph node: records the step for the dashboard as it starts and
@@ -14,7 +14,10 @@ export function agentNode<S extends { runId: number }>(id: string, fn: (s: S, si
       stepFinished(s.runId, id, r);
       return { results: { [id]: r } };
     } catch (e) {
-      if (isGraphInterrupt(e)) throw e;
+      if (isGraphInterrupt(e)) {
+        stepAwaiting(s.runId, id, null);
+        throw e;
+      }
       stepFailed(s.runId, id, String((e as Error)?.message ?? e));
       throw e;
     }

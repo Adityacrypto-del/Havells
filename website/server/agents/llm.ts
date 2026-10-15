@@ -44,4 +44,10 @@ export async function structured<T extends Record<string, unknown>>(
 
 /** Short, single-line reason for falling back, safe to show in the dashboard. */
 export const fallbackReason = (e: unknown) =>
-  e instanceof LlmUnavailable ? 'Gemini not configured' : `Gemini call failed (${String((e as Error)?.message ?? e).split('\n')[0].slice(0, 160)})`;
+  e instanceof LlmUnavailable
+    ? 'Gemini not configured'
+    : `Gemini call failed (${String((e as Error)?.message ?? e)
+        .split('\n')[0]
+        .replace(/^\[GoogleGenerativeAI Error\]:\s*/, '')
+        .replace(/Error fetching from \S+:\s*/, '')
+        .slice(0, 160)})`;

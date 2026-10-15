@@ -406,7 +406,20 @@ function raise(
     m.lastEvent = { id: eventId, kind: ev.kind, severity: ev.severity, rule: ev.rule ?? null, ts: w.ts };
     m.stats.events++;
   });
+  const e = m.lastEvent!;
+  for (const fn of faultListeners) fn({ eventId: e.id, device: m.id, kind: e.kind, severity: e.severity, rule: e.rule });
 }
+
+export interface RaisedEvent {
+  eventId: number;
+  device: string;
+  kind: string;
+  severity: string;
+  rule: string | null;
+}
+const faultListeners = new Set<(e: RaisedEvent) => void>();
+/** Called after each fault event is committed to live.db (Agent Ops auto-investigation listens here). */
+export const onFaultEvent = (fn: (e: RaisedEvent) => void) => (faultListeners.add(fn), () => void faultListeners.delete(fn));
 
 function tick(m: Motor) {
   const w = step(m, TICK_MS / 1000);

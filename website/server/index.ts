@@ -30,6 +30,11 @@ import { LIVE_DB, liveDb } from './liveDb.ts';
 import { MIXER_DB } from './fleet.ts';
 import { statSync } from 'node:fs';
 import type { DatabaseSync } from 'node:sqlite';
+import { AGENTS, WORKFLOWS } from './agents/registry.ts';
+import { knowledge, recentEvents } from './agents/context.ts';
+import { cancel as cancelRun, review as reviewRun, RunError, startFleetReview, startInvestigation } from './agents/runs.ts';
+import { activeRuns, investigatedEvents, listRuns as listAgentRuns, runStats, runWithSteps, subscribe as subscribeAgents } from './agents/store.ts';
+import { agentModel, agentOverride, listModels, publicSettings, setAgentModel, setApiKey, setAutoInvestigate, setTierModel } from './agents/settings.ts';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const DIST = fileURLToPath(new URL('../dist/', import.meta.url));
@@ -607,6 +612,130 @@ route('POST', '/api/service/incidents/:id/ack', serviceAction('ack'));
 route('POST', '/api/service/incidents/:id/schedule', serviceAction('schedule'));
 route('POST', '/api/service/incidents/:id/resolve', serviceAction('resolve'));
 route('POST', '/api/service/incidents/:id/call', serviceAction('call'));
+
+// ---- Agent Ops: LangGraph workflows (service team only) ----
+const asHttp = <T,>(fn: () => T): T => {
+  try {
+    return fn();
+  } catch (e) {
+    if (e instanceof RunError) throw new HttpError(e.status, e.message);
+    throw e;
+  }
+};
+const modelName = (v: unknown, field: string) => {
+  const m = str(v, field, { max: 80 });
+  if (!/^[a-z0-9][a-z0-9.\-]*$/i.test(m)) throw bad(`${field} is not a valid model id`);
+  return m;
+};
+
+route('GET', '/api/agents/overview', (req, res) => {
+  requireUser(req, 'service');
+  send(res, 200, {
+    agents: AGENTS.map(a => ({ ...a, model: a.kind === 'llm' ? agentModel(a.id, a.tier ?? 'fast') : null, override: a.kind === 'llm' ? agentOverride(a.id) : null })),
+    workflows: WORKFLOWS,
+    settings: publicSettings(),
+    stats: { ...runStats(), active: activeRuns() },
+    faultTypes: knowledge().faultTypes.map(f => ({ code: f.code, name: f.name })),
+  });
+});
+
+route('GET', '/api/agents/events', (req, res) => {
+  requireUser(req, 'service');
+  const runs = investigatedEvents();
+  send(res, 200, { events: recentEvents(40).map(e => ({ ...e, run: runs.get(e.event_id as number) ?? null })) });
+});
+
+route('GET', '/api/agents/runs', (req, res) => {
+  requireUser(req, 'service');
+  send(res, 200, { runs: listAgentRuns(100) });
+});
+
+route('GET', '/api/agents/runs/:id', (req, res, [id]) => {
+  requireUser(req, 'service');
+  const r = runWithSteps(Number(id));
+  if (!r) throw new HttpError(404, 'Run not found');
+  send(res, 200, { run: r });
+});
+
+route('POST', '/api/agents/runs', async (req, res) => {
+  const u = requireUser(req, 'service');
+  const b = await readJson(req);
+  const by = `service:${u.id} ${u.name}`;
+  if (b.workflow === 'fault_investigation') {
+    const eventId = Number(b.eventId);
+    if (!Number.isInteger(eventId) || eventId < 1) throw bad('eventId is required');
+    return send(res, 201, { id: asHttp(() => startInvestigation(eventId, 'manual', by)) });
+  }
+  if (b.workflow === 'fleet_review') {
+    const hours = Number(b.hours ?? 24);
+    if (!Number.isFinite(hours) || hours < 1 || hours > 24 * 30) throw bad('hours must be between 1 and 720');
+    return send(res, 201, { id: asHttp(() => startFleetReview(Math.round(hours), by)) });
+  }
+  throw bad('workflow must be fault_investigation or fleet_review');
+});
+
+route('POST', '/api/agents/runs/:id/review', async (req, res, [id]) => {
+  const u = requireUser(req, 'service');
+  const b = await readJson(req);
+  const decision = b.decision === 'approve' || b.decision === 'edit' || b.decision === 'reject' ? b.decision : null;
+  if (!decision) throw bad('decision must be approve, edit or reject');
+  const confirmed = optStr(b.confirmedFault, 'Confirmed fault', 40);
+  if (confirmed && !liveDb().prepare('SELECT 1 FROM fault_types WHERE code = ?').get(confirmed)) throw bad('Unknown fault code');
+  const urgency = b.urgency === undefined || b.urgency === null || b.urgency === '' ? null : ['monitor', 'within_7_days', 'within_48_hours', 'immediate'].includes(b.urgency as string) ? (b.urgency as string) : null;
+  if (decision === 'edit' && !urgency && !optStr(b.notes, 'Notes', 1000)) throw bad('An edit needs a new urgency or notes');
+  asHttp(() => reviewRun(Number(id), { decision, reviewer: u.name, notes: optStr(b.notes, 'Notes', 1000) ?? '', confirmedFault: confirmed, urgency }));
+  send(res, 200, { ok: true });
+});
+
+route('POST', '/api/agents/runs/:id/cancel', (req, res, [id]) => {
+  requireUser(req, 'service');
+  asHttp(() => cancelRun(Number(id)));
+  send(res, 200, { ok: true });
+});
+
+route('GET', '/api/agents/stream', (req, res) => {
+  requireUser(req, 'service');
+  res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+  res.write('retry: 2000\n\n');
+  const off = subscribeAgents(m => res.write(`data: ${JSON.stringify(m)}\n\n`));
+  const ping = setInterval(() => res.write(': ping\n\n'), 25_000);
+  req.on('close', () => {
+    off();
+    clearInterval(ping);
+  });
+});
+
+route('PUT', '/api/agents/settings', async (req, res) => {
+  requireUser(req, 'service');
+  const b = await readJson(req);
+  if (b.clearApiKey === true) setApiKey(null);
+  else if (b.apiKey !== undefined) {
+    const k = str(b.apiKey, 'API key', { min: 20, max: 200 });
+    if (/\s/.test(k)) throw bad('API key must not contain spaces');
+    await listModels(k).catch(e => {
+      throw new HttpError(400, `Gemini rejected this key: ${(e as Error).message}`);
+    });
+    setApiKey(k);
+  }
+  const models = (b.models ?? {}) as Record<string, unknown>;
+  for (const tier of ['fast', 'reasoning'] as const) if (models[tier] !== undefined) setTierModel(tier, models[tier] ? modelName(models[tier], `${tier} model`) : null);
+  const per = (b.agentModels ?? {}) as Record<string, unknown>;
+  for (const [agentId, m] of Object.entries(per)) {
+    if (!AGENTS.some(a => a.id === agentId && a.kind === 'llm')) throw bad(`Unknown LLM agent ${agentId}`);
+    setAgentModel(agentId, m ? modelName(m, `${agentId} model`) : null);
+  }
+  if (typeof b.autoInvestigate === 'boolean') setAutoInvestigate(b.autoInvestigate);
+  send(res, 200, { settings: publicSettings() });
+});
+
+route('GET', '/api/agents/models', async (req, res) => {
+  requireUser(req, 'service');
+  try {
+    send(res, 200, { models: await listModels() });
+  } catch (e) {
+    send(res, 200, { models: [], error: (e as Error).message });
+  }
+});
 
 // ---------------------------------------------------------------------------
 // static files (production build) + server
