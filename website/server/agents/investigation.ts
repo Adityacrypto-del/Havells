@@ -514,7 +514,10 @@ const rootCause = agentNode<S>('root_cause', async (s, signal) => {
       Out,
       `${SYSTEM_BASE} You are the root-cause agent. Use the fault knowledge graph (root_cause → symptom → outcome edges) to explain the observed symptoms. ` +
         'Rank root causes with probabilities that sum to at most 1, then build the causal dependency graph for this event: include every observed symptom, an evidence node per observed symptom, the candidate root causes, the outcome, and mark the explanation path active. ' +
-        'Only use edges that exist in the knowledge graph (plus evidence → symptom).',
+        'Only use edges that exist in the knowledge graph (plus evidence → symptom). ' +
+        'Root-cause nodes carry a fault_code; prefer the node whose fault_code matches the diagnosis. If the diagnosed fault has no root-cause node ' +
+        '(e.g. jar_jam, sensor_fault), say so explicitly in the reasoning, rank the closest usage cause (a jam is usually a heavy or overfilled load: OVL) with a modest probability, ' +
+        'and do not invent wear (BRG) without high-frequency vibration evidence.',
       `Planner focus: ${focus(s, 'root_cause') || 'none'}\n\nKnowledge graph:\n${facts(ctx.kg)}\n\nObserved symptom strengths (0-1): ${facts(symptoms)}\n\nDiagnosis: ${facts(dx)}\n\nEdge-rule ranking: ${facts(ruleRanked)}\n\nEvent:\n${facts(eventBrief(ctx))}\n\nFeatures:\n${facts(ctx.featureSummary)}`,
       signal,
     );
