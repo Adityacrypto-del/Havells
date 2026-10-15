@@ -28,6 +28,44 @@ export interface AgentSettings {
   models: { fast: string; reasoning: string };
   defaults: { fast: string; reasoning: string };
   autoInvestigate: boolean;
+  autoTriggers: AutoTrigger[];
+  autoCooldownS: number;
+}
+
+export type AutoTrigger = 'reflex_stop' | 'critical' | 'sensor_fault';
+
+export interface AgentStats {
+  steps: number;
+  done: number;
+  fallback: number;
+  errors: number;
+  active: number;
+  avgSeconds: number | null;
+  tokensIn: number;
+  tokensOut: number;
+  lastAt: number | null;
+}
+
+export interface OrchestratedAgent extends AgentInfo {
+  enabled: boolean;
+  optional: boolean;
+  requirement: string;
+  dependsOn: string[];
+  stats: AgentStats | null;
+}
+
+export interface Orchestration {
+  agents: OrchestratedAgent[];
+  workflows: WorkflowInfo[];
+  settings: AgentSettings;
+  triggers: AutoTrigger[];
+  runs: Overview['stats'];
+}
+
+export interface AgentStep extends Step {
+  runId: number;
+  runTitle: string;
+  workflow: string;
 }
 
 export interface Overview {

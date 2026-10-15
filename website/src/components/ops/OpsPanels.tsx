@@ -1,14 +1,14 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Brain, Cpu, KeyRound, Loader2, Play, RefreshCw, Trash2, User } from 'lucide-react';
 import { api, ApiError, fmtUnix } from '../../lib/api';
-import { human, RUN_STYLE, type AgentInfo, type MonitorEvent, type OpsEvent, type Overview } from '../../lib/agents';
+import { human, RUN_STYLE, type AgentInfo, type AgentSettings, type MonitorEvent, type OpsEvent, type Overview } from '../../lib/agents';
 
 const SEV_COLOR: Record<string, string> = { info: '#22C55E', warning: '#F2A900', critical: '#F97316', emergency: '#E31E24' };
 const card = 'rounded-3xl border border-white/10 bg-[#17171A] p-5 sm:p-6';
 const field = 'mt-1 w-full rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-sm';
 const btn = 'inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-semibold transition-colors disabled:opacity-50';
 
-function useModels(enabled: boolean) {
+export function useModels(enabled: boolean) {
   const [models, setModels] = useState<{ id: string; label: string }[]>([]);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -283,8 +283,7 @@ export function AgentsPanel({ overview, onChanged }: { overview: Overview; onCha
 // API keys and models
 // ---------------------------------------------------------------------------
 
-export function SettingsPanel({ overview, onChanged }: { overview: Overview; onChanged: () => void }) {
-  const s = overview.settings;
+export function SettingsPanel({ settings: s, onChanged }: { settings: AgentSettings; onChanged: () => void }) {
   const [key, setKey] = useState('');
   const [fast, setFast] = useState(s.models.fast);
   const [reasoning, setReasoning] = useState(s.models.reasoning);
