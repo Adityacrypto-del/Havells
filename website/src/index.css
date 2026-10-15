@@ -60,6 +60,17 @@ body {
   animation: node-glow 1.4s var(--ease) infinite;
 }
 
+/* hero autoplay: the active stage dot fills, then the carousel advances (onAnimationEnd) */
+@keyframes hero-progress {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+.hero-progress {
+  animation-name: hero-progress;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
 @keyframes blink {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.35; }

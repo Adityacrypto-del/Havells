@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight } from 'lucide-react';
+import { ArrowRight, Pause, Play } from 'lucide-react';
 import StageCarousel from './StageCarousel';
 import StatPanel from './StatPanel';
 import { useIsMobile } from '../hooks/useIsMobile';
@@ -36,6 +36,7 @@ export const STAGES: Stage[] = [
 const N = STAGES.length;
 const EASE = 'cubic-bezier(0.4,0,0.2,1)';
 const SWIPE_PX = 50;
+const AUTOPLAY_MS = 5000; // time on each stage
 
 // White text fails contrast on the amber stage, so it switches to near-black.
 const fgFor = (s: Stage) => (s.bg === '#F2A900' ? '#111' : '#fff');
@@ -48,8 +49,20 @@ export default function Hero() {
   const reduced = useReducedMotion();
   const [activeIndex, setActiveIndex] = useState(0);
   const touchX = useRef<number | null>(null);
+  // auto-rotation: paused by hover/focus, a hidden tab, the pause button, or reduced-motion preference
+  const [hovered, setHovered] = useState(false);
+  const [userPaused, setUserPaused] = useState(false);
+  const [tabHidden, setTabHidden] = useState(false);
+  const autoplay = !reduced && !userPaused;
+  const running = autoplay && !hovered && !tabHidden;
 
   const go = (delta: number) => setActiveIndex(i => (i + delta + N) % N);
+
+  useEffect(() => {
+    const onVis = () => setTabHidden(document.hidden);
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, []);
 
   // keyboard: ← / → anywhere on the home page, unless the user is typing
   useEffect(() => {
@@ -66,15 +79,16 @@ export default function Hero() {
   const stage = STAGES[activeIndex];
   const fg = fgFor(stage);
 
-  const arrowCls =
-    'absolute top-1/2 grid h-12 w-12 -translate-y-1/2 place-items-center rounded-full border-2 bg-black/0 backdrop-blur-sm hover:scale-[1.08] hover:bg-white/[0.15] sm:h-16 sm:w-16';
-
   return (
     <section
       aria-roledescription="carousel"
       aria-label={`${PROJECT.title}: overview`}
       className="relative w-full overflow-hidden"
       style={{ height: 'calc(100svh - 56px)', minHeight: 560, backgroundColor: stage.bg, transition: `background-color 650ms ${EASE}` }}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onFocus={() => setHovered(true)}
+      onBlur={e => !e.currentTarget.contains(e.relatedTarget as Node) && setHovered(false)}
       onTouchStart={e => (touchX.current = e.touches[0].clientX)}
       onTouchEnd={e => {
         if (touchX.current === null) return;
@@ -131,17 +145,9 @@ export default function Hero() {
         <span className="hidden sm:inline">Predictive safety for BLDC mixers</span>
       </p>
 
-      {/* left / right arrows */}
-      <button type="button" aria-label="Previous stage" onClick={() => go(-1)} className={`${arrowCls} left-3 sm:left-8`} style={{ zIndex: 60, color: fg, borderColor: fg, transition: 'transform 150ms, background-color 150ms, color 650ms, border-color 650ms' }}>
-        <ArrowLeft size={26} strokeWidth={2.25} />
-      </button>
-      <button type="button" aria-label="Next stage" onClick={() => go(1)} className={`${arrowCls} right-3 sm:right-8`} style={{ zIndex: 60, color: fg, borderColor: fg, transition: 'transform 150ms, background-color 150ms, color 650ms, border-color 650ms' }}>
-        <ArrowRight size={26} strokeWidth={2.25} />
-      </button>
-
       {/* bottom-left: title, copy, page link */}
       <div className="absolute bottom-16 left-4 right-4 sm:bottom-10 sm:left-8 sm:right-auto sm:max-w-[360px]" style={{ zIndex: 60, color: fg, transition: `color 650ms ${EASE}` }}>
-        <div className="grid" aria-live="polite">
+        <div className="grid" aria-live={autoplay ? 'off' : 'polite'}>
           {STAGES.map((s, i) => {
             const on = i === activeIndex;
             return (
@@ -184,25 +190,51 @@ export default function Hero() {
         className="absolute left-4 right-4 top-12 sm:bottom-10 sm:left-auto sm:right-8 sm:top-auto sm:w-[400px]"
       />
 
-      {/* stage dots */}
-      <div role="tablist" aria-label="Stages" className="absolute bottom-5 left-1/2 flex -translate-x-1/2 gap-2" style={{ zIndex: 60 }}>
-        {STAGES.map((s, i) => {
-          const on = i === activeIndex;
-          return (
-            <button
-              key={s.key}
-              type="button"
-              role="tab"
-              aria-selected={on}
-              aria-label={`Stage ${i + 1}: ${s.title}`}
-              onClick={() => setActiveIndex(i)}
-              className="grid h-6 place-items-center"
-              style={{ width: on ? 36 : 20, transition: `width 300ms ${EASE}` }}
-            >
-              <span className="block h-1.5 w-full rounded-full" style={{ background: fg, opacity: on ? 1 : 0.4, transition: `opacity 300ms ${EASE}` }} />
-            </button>
-          );
-        })}
+      {/* stage dots: the active one fills up and advances the carousel when full */}
+      <div className="absolute bottom-5 left-1/2 flex -translate-x-1/2 items-center gap-3" style={{ zIndex: 60 }}>
+        <div role="tablist" aria-label="Stages" className="flex gap-2">
+          {STAGES.map((s, i) => {
+            const on = i === activeIndex;
+            return (
+              <button
+                key={s.key}
+                type="button"
+                role="tab"
+                aria-selected={on}
+                aria-label={`Stage ${i + 1}: ${s.title}`}
+                onClick={() => setActiveIndex(i)}
+                className="grid h-6 place-items-center"
+                style={{ width: on ? 44 : 20, transition: `width 300ms ${EASE}` }}
+              >
+                <span className="relative block h-1.5 w-full overflow-hidden rounded-full">
+                  {/* track */}
+                  <span aria-hidden className="absolute inset-0" style={{ background: fg, opacity: on && autoplay ? 0.3 : on ? 1 : 0.4, transition: `opacity 300ms ${EASE}` }} />
+                  {/* fill: grows over AUTOPLAY_MS, then advances to the next stage */}
+                  {on && autoplay && (
+                    <span
+                      key={activeIndex}
+                      aria-hidden
+                      className="hero-progress absolute inset-0 origin-left"
+                      style={{ background: fg, animationDuration: `${AUTOPLAY_MS}ms`, animationPlayState: running ? 'running' : 'paused' }}
+                      onAnimationEnd={() => go(1)}
+                    />
+                  )}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        {!reduced && (
+          <button
+            type="button"
+            onClick={() => setUserPaused(p => !p)}
+            aria-label={userPaused ? 'Play slideshow' : 'Pause slideshow'}
+            className="grid h-7 w-7 place-items-center rounded-full border transition-colors hover:bg-white/15"
+            style={{ color: fg, borderColor: fg }}
+          >
+            {userPaused ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
+          </button>
+        )}
       </div>
     </section>
   );
