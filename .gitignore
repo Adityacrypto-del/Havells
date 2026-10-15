@@ -19,3 +19,11 @@ website/server/data/
 data/mixer/live.db
 data/mixer/live.db-wal
 data/mixer/live.db-shm
+
+# synthetic-data / ML pipeline (havells_monitor): large or regenerable local files
+havells_monitor.egg-info/
+runs/
+datasets/*/sensor_samples/
+# TSFM checkpoints + sample data are CC BY-NC 4.0 third-party files: download them, do not redistribute
+third_party/tsfm/*.pt
+third_party/tsfm/sample_data/

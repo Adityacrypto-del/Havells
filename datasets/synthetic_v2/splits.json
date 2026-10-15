@@ -1,0 +1,20 @@
+{
+  "by": "motor_id",
+  "assignment": {
+    "MOTOR_013": "train",
+    "MOTOR_009": "train",
+    "MOTOR_001": "train",
+    "MOTOR_006": "train",
+    "MOTOR_014": "train",
+    "MOTOR_012": "train",
+    "MOTOR_010": "train",
+    "MOTOR_007": "train",
+    "MOTOR_015": "train",
+    "MOTOR_003": "validation",
+    "MOTOR_005": "validation",
+    "MOTOR_008": "validation",
+    "MOTOR_002": "test",
+    "MOTOR_004": "test",
+    "MOTOR_011": "test"
+  }
+}

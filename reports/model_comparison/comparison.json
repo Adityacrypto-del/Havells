@@ -1,0 +1,500 @@
+{
+ "synthetic_only": true,
+ "split_id": "split-05224efa778e",
+ "comparison_windows": {
+  "total": 13038,
+  "train": 7700,
+  "validation": 2663,
+  "test": 2675,
+  "selection": "classifier-eligible windows, 1 s hop, TSFM-suitable vibration"
+ },
+ "classes": [
+  "normal",
+  "overload",
+  "imbalance",
+  "overheating",
+  "jar_jam",
+  "bearing_degradation"
+ ],
+ "results": {
+  "A_xgboost_multisensor": {
+   "n": 2675,
+   "accuracy": 0.8616822429906542,
+   "balanced_accuracy": 0.8833418259305875,
+   "macro_f1": 0.8766842302900537,
+   "weighted_f1": 0.8621147975941977,
+   "per_class": {
+    "normal": {
+     "precision": 0.8955465587044534,
+     "recall": 0.8647380766223612,
+     "f1": 0.8798727128082736,
+     "support": 1279
+    },
+    "overload": {
+     "precision": 0.7919799498746867,
+     "recall": 0.9349112426035503,
+     "f1": 0.8575305291723202,
+     "support": 338
+    },
+    "imbalance": {
+     "precision": 1.0,
+     "recall": 0.985632183908046,
+     "f1": 0.9927641099855282,
+     "support": 348
+    },
+    "overheating": {
+     "precision": 0.6379310344827587,
+     "recall": 0.6397694524495677,
+     "f1": 0.6388489208633094,
+     "support": 347
+    },
+    "jar_jam": {
+     "precision": 1.0,
+     "recall": 1.0,
+     "f1": 1.0,
+     "support": 3
+    },
+    "bearing_degradation": {
+     "precision": 0.9077809798270894,
+     "recall": 0.875,
+     "f1": 0.8910891089108911,
+     "support": 360
+    }
+   },
+   "confusion_matrix": {
+    "labels": [
+     "normal",
+     "overload",
+     "imbalance",
+     "overheating",
+     "jar_jam",
+     "bearing_degradation"
+    ],
+    "matrix": [
+     [
+      1106,
+      24,
+      0,
+      121,
+      0,
+      28
+     ],
+     [
+      16,
+      316,
+      0,
+      5,
+      0,
+      1
+     ],
+     [
+      5,
+      0,
+      343,
+      0,
+      0,
+      0
+     ],
+     [
+      69,
+      53,
+      0,
+      222,
+      0,
+      3
+     ],
+     [
+      0,
+      0,
+      0,
+      0,
+      3,
+      0
+     ],
+     [
+      39,
+      6,
+      0,
+      0,
+      0,
+      315
+     ]
+    ]
+   },
+   "latency_model_only": {
+    "p50_ms": 3.486500005237758,
+    "p95_ms": 4.406599959474988
+   },
+   "model_bytes": 1337704,
+   "inputs": "101 engineered features (vibration, current, speed, temperature, voltage, context)",
+   "version": "xgboost-20261015T091217-60c5cf35",
+   "latency_feature_extraction": {
+    "p50_ms": 58.575049974024296,
+    "p95_ms": 75.63898996450013
+   }
+  },
+  "A2_xgboost_vibration_only": {
+   "n": 2675,
+   "accuracy": 0.7872897196261682,
+   "balanced_accuracy": 0.781123716572691,
+   "macro_f1": 0.7261092686505282,
+   "weighted_f1": 0.7939693554161693,
+   "per_class": {
+    "normal": {
+     "precision": 0.8460192475940508,
+     "recall": 0.7560594214229867,
+     "f1": 0.7985136251032204,
+     "support": 1279
+    },
+    "overload": {
+     "precision": 0.7731707317073171,
+     "recall": 0.9378698224852071,
+     "f1": 0.8475935828877005,
+     "support": 338
+    },
+    "imbalance": {
+     "precision": 1.0,
+     "recall": 0.9827586206896551,
+     "f1": 0.991304347826087,
+     "support": 348
+    },
+    "overheating": {
+     "precision": 0.3488372093023256,
+     "recall": 0.4322766570605187,
+     "f1": 0.3861003861003861,
+     "support": 347
+    },
+    "jar_jam": {
+     "precision": 0.2857142857142857,
+     "recall": 0.6666666666666666,
+     "f1": 0.4,
+     "support": 3
+    },
+    "bearing_degradation": {
+     "precision": 0.956268221574344,
+     "recall": 0.9111111111111111,
+     "f1": 0.9331436699857752,
+     "support": 360
+    }
+   },
+   "confusion_matrix": {
+    "labels": [
+     "normal",
+     "overload",
+     "imbalance",
+     "overheating",
+     "jar_jam",
+     "bearing_degradation"
+    ],
+    "matrix": [
+     [
+      967,
+      30,
+      0,
+      266,
+      5,
+      11
+     ],
+     [
+      10,
+      317,
+      0,
+      9,
+      0,
+      2
+     ],
+     [
+      5,
+      1,
+      342,
+      0,
+      0,
+      0
+     ],
+     [
+      139,
+      56,
+      0,
+      150,
+      0,
+      2
+     ],
+     [
+      1,
+      0,
+      0,
+      0,
+      2,
+      0
+     ],
+     [
+      21,
+      6,
+      0,
+      5,
+      0,
+      328
+     ]
+    ]
+   },
+   "latency_model_only": {
+    "p50_ms": 6.521549978060648,
+    "p95_ms": 14.856694996706205
+   },
+   "model_bytes": 3031934,
+   "inputs": "50 engineered features (vibration only)",
+   "version": "xgboost_vibration_only-20261015T091445-16191650"
+  },
+  "B_tsfm_head": {
+   "n": 2675,
+   "accuracy": 0.6964485981308411,
+   "balanced_accuracy": 0.7610548889095727,
+   "macro_f1": 0.6545696795868202,
+   "weighted_f1": 0.7116147688804336,
+   "per_class": {
+    "normal": {
+     "precision": 0.8675914249684742,
+     "recall": 0.5379202501954652,
+     "f1": 0.6640926640926641,
+     "support": 1279
+    },
+    "overload": {
+     "precision": 0.5283018867924528,
+     "recall": 0.7455621301775148,
+     "f1": 0.6184049079754601,
+     "support": 338
+    },
+    "imbalance": {
+     "precision": 0.96875,
+     "recall": 0.9798850574712644,
+     "f1": 0.9742857142857143,
+     "support": 348
+    },
+    "overheating": {
+     "precision": 0.34971098265895956,
+     "recall": 0.6974063400576369,
+     "f1": 0.465832531280077,
+     "support": 347
+    },
+    "jar_jam": {
+     "precision": 0.15384615384615385,
+     "recall": 0.6666666666666666,
+     "f1": 0.25,
+     "support": 3
+    },
+    "bearing_degradation": {
+     "precision": 0.9712643678160919,
+     "recall": 0.9388888888888889,
+     "f1": 0.9548022598870056,
+     "support": 360
+    }
+   },
+   "confusion_matrix": {
+    "labels": [
+     "normal",
+     "overload",
+     "imbalance",
+     "overheating",
+     "jar_jam",
+     "bearing_degradation"
+    ],
+    "matrix": [
+     [
+      688,
+      193,
+      8,
+      377,
+      10,
+      3
+     ],
+     [
+      22,
+      252,
+      1,
+      61,
+      0,
+      2
+     ],
+     [
+      2,
+      2,
+      341,
+      3,
+      0,
+      0
+     ],
+     [
+      73,
+      24,
+      2,
+      242,
+      1,
+      5
+     ],
+     [
+      1,
+      0,
+      0,
+      0,
+      2,
+      0
+     ],
+     [
+      7,
+      6,
+      0,
+      9,
+      0,
+      338
+     ]
+    ]
+   },
+   "head": {
+    "selected": "logistic_regression",
+    "params": {
+     "C": 0.1
+    },
+    "validation_macro_f1": {
+     "logistic_regression": 0.5922224865934242,
+     "mlp": 0.5812295508700999
+    }
+   },
+   "latency_full_path_cpu": {
+    "p50_ms": 140.69639999070205,
+    "p95_ms": 175.33876998350024
+   },
+   "encoder": {
+    "variant": "ms",
+    "checkpoint": "C:\\Users\\97150\\havells_data\\third_party\\tsfm\\tsfm_ms_traced.pt",
+    "sha256": "142daa0b105c36bb1bdb27d809e09e28a2c2ba9f51d32994ed56bae028e46c54",
+    "bytes": 14790083,
+    "embedding_dim": 192,
+    "parameters": null,
+    "parameters_estimate_from_bytes": 3697520,
+    "device": "cpu",
+    "version": "tsfm-ms-142daa0b105c",
+    "licence": "CC BY-NC 4.0 (non-commercial)",
+    "frozen": true
+   },
+   "inputs": "frozen TSFM embeddings of vibration X and Y spectrograms (no current/speed/temperature)"
+  },
+  "C_xgboost_on_tsfm_embeddings": {
+   "n": 2675,
+   "accuracy": 0.7700934579439253,
+   "balanced_accuracy": 0.6274647794417904,
+   "macro_f1": 0.6333681552789764,
+   "weighted_f1": 0.7721897636755327,
+   "per_class": {
+    "normal": {
+     "precision": 0.786042944785276,
+     "recall": 0.8014073494917905,
+     "f1": 0.7936507936507936,
+     "support": 1279
+    },
+    "overload": {
+     "precision": 0.6834319526627219,
+     "recall": 0.6834319526627219,
+     "f1": 0.6834319526627219,
+     "support": 338
+    },
+    "imbalance": {
+     "precision": 1.0,
+     "recall": 0.9770114942528736,
+     "f1": 0.9883720930232558,
+     "support": 348
+    },
+    "overheating": {
+     "precision": 0.3708791208791209,
+     "recall": 0.38904899135446686,
+     "f1": 0.379746835443038,
+     "support": 347
+    },
+    "jar_jam": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 3
+    },
+    "bearing_degradation": {
+     "precision": 1.0,
+     "recall": 0.9138888888888889,
+     "f1": 0.9550072568940493,
+     "support": 360
+    }
+   },
+   "confusion_matrix": {
+    "labels": [
+     "normal",
+     "overload",
+     "imbalance",
+     "overheating",
+     "jar_jam",
+     "bearing_degradation"
+    ],
+    "matrix": [
+     [
+      1025,
+      84,
+      0,
+      170,
+      0,
+      0
+     ],
+     [
+      55,
+      231,
+      0,
+      52,
+      0,
+      0
+     ],
+     [
+      8,
+      0,
+      340,
+      0,
+      0,
+      0
+     ],
+     [
+      194,
+      18,
+      0,
+      135,
+      0,
+      0
+     ],
+     [
+      3,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     [
+      19,
+      5,
+      0,
+      7,
+      0,
+      329
+     ]
+    ]
+   }
+  }
+ },
+ "resources": {
+  "tsfm_parameters": 3697520,
+  "tsfm_checkpoint_bytes": 14790083,
+  "python_heap_peak_mb_during_experiment": 144.3,
+  "device": "cpu"
+ },
+ "tsfm_head_version": "tsfm_head-20261015T104128-1ded6bdb",
+ "recommendation": {
+  "deployed_classifier": "xgboost",
+  "challenger": "tsfm_head (optional, parallel, experimental)",
+  "tsfm_better_on_synthetic": false,
+  "reason": "TSFM head macro-F1 0.655 vs XGBoost 0.877; XGBoost is at least as good, far cheaper on CPU, uses all sensors and has no licence restriction"
+ }
+}

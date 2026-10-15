@@ -2,7 +2,7 @@
  * Havells predictive-safety API. Plain node:http, node:sqlite, node:crypto (Node >= 23.6).
  * Run: npm run server   (dev, with Vite proxying /api)   or   npm start   (serves dist/ too)
  */
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { createServer, request as httpRequest, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -761,8 +761,24 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse) {
   }
 }
 
+// ---- Python monitoring backend (live synthetic simulator, data pipeline, Isolation Forest + XGBoost) ----
+// Same-origin pass-through so the site can reach it in production mode too (dev mode uses the Vite proxy).
+const PY_API = new URL(process.env.PY_API_URL ?? 'http://127.0.0.1:8020');
+function proxyPython(req: IncomingMessage, res: ServerResponse) {
+  const up = httpRequest(
+    { host: PY_API.hostname, port: PY_API.port, method: req.method, path: req.url, headers: { ...req.headers, host: PY_API.host } },
+    r => {
+      res.writeHead(r.statusCode ?? 502, r.headers);
+      r.pipe(res);
+    },
+  );
+  up.on('error', () => send(res, 502, { error: 'Monitoring backend not reachable. Start it: python -m havells_monitor.backend' }));
+  req.pipe(up);
+}
+
 createServer(async (req, res) => {
   const path = new URL(req.url ?? '/', 'http://x').pathname;
+  if (path.startsWith('/api/v1/')) return proxyPython(req, res);
   try {
     if (!path.startsWith('/api/')) {
       if (req.method === 'GET' || req.method === 'HEAD') return await serveStatic(req, res);

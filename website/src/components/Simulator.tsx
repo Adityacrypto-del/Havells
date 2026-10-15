@@ -25,14 +25,10 @@ import {
   TEMP_STOP,
   TEMP_WARN,
   VIB_SEVERE,
-  diagnose,
-  evidenceOf,
   evidenceSentence,
-  initState,
-  step,
   type Scenario,
-  type SimState,
 } from '../sim/engine';
+import { useLiveMotor } from '../sim/live';
 import { useRaf } from '../hooks/useRaf';
 import { useReveal } from '../hooks/useReveal';
 import { useReducedMotion } from '../hooks/useReducedMotion';
@@ -40,6 +36,7 @@ import { useAuth } from '../hooks/useAuth';
 import { href } from '../hooks/useRoute';
 import { api, ApiError, type EventResult } from '../lib/api';
 import Gauge from './Gauge';
+import MlPanel from './MlPanel';
 import Scope from './Scope';
 import RootCauseGraph from './RootCauseGraph';
 import { CalibrateBadge, Section, SectionHeader, SimBadge } from './ui';
@@ -53,7 +50,6 @@ const SCENARIOS: { id: Scenario; label: string; hint: string; icon: LucideIcon }
 
 const SEV_COLORS = ['#22C55E', '#F2A900', '#F97316', '#E31E24'];
 const SCOPE_N = 220;
-const SAMPLES_PER_STEP = 4;
 
 const SUGGESTED: Partial<Record<GraphNode, string>> = {
   VENT: 'Clean the ventilation path; inspect the cooling fan',
@@ -68,9 +64,9 @@ type Hitl = null | 'approved' | 'rejected' | 'editing' | 'edited';
 export default function Simulator() {
   const reduced = useReducedMotion();
   const [panelRef, inView] = useReveal<HTMLDivElement>(0.05);
-  const sim = useRef<SimState>(initState('normal'));
-  const cur = useRef<number[]>(Array(SCOPE_N).fill(0));
-  const vib = useRef<number[]>(Array(SCOPE_N).fill(0));
+  // live data: continuous synthetic simulator -> ingestion -> quality -> features -> Isolation Forest + XGBoost
+  const { view: s, actions } = useLiveMotor();
+  const angle = useRef(0);
   const [, setFrame] = useState(0);
   const [hitl, setHitl] = useState<Hitl>(null);
   const [editText, setEditText] = useState('');
@@ -79,27 +75,10 @@ export default function Simulator() {
   const [reportMsg, setReportMsg] = useState<string | null>(null);
   const reported = useRef<string>('');
 
+  // fan animation only (the signals themselves come from the live backend); paused off-screen and under reduced motion
   const advance = useCallback((dt: number) => {
-    const s = sim.current;
-    const sub = dt / SAMPLES_PER_STEP;
-    for (let i = 0; i < SAMPLES_PER_STEP; i++) {
-      step(s, sub);
-      // visual waveforms: not to scale in time, amplitude follows the simulated signals
-      s.phaseC += 0.55;
-      s.phaseV += 0.9;
-      const noise = () => (Math.random() - 0.5) * 2;
-      const c = ((s.current * Math.SQRT2) / 16) * Math.sin(s.phaseC) + noise() * 0.02;
-      const impulse = Math.random() < Math.max(0, s.kurt - 3) * 0.03 ? noise() * 1.6 : 0;
-      const v =
-        (s.vib / 4) * (0.7 * Math.sin(s.phaseV) + 0.25 * Math.sin(2 * s.phaseV + 0.6) + s.hf * noise()) + (impulse * s.vib) / 4;
-      cur.current.push(c);
-      vib.current.push(v);
-    }
-    cur.current.splice(0, cur.current.length - SCOPE_N);
-    vib.current.splice(0, vib.current.length - SCOPE_N);
-  }, []);
-
-  // single shared rAF loop, paused off-screen and under reduced motion
+    angle.current = (angle.current + (s.rpm / 60) * 360 * dt * 0.02) % 360; // visual rotation, slowed 50x
+  }, [s.rpm]);
   useRaf(
     dt => {
       advance(dt);
@@ -108,19 +87,22 @@ export default function Simulator() {
     inView && !reduced,
   );
 
-  const s = sim.current;
   const tripped = !!s.trip;
-  const diag = diagnose(evidenceOf(s));
+  const diag = s.diag;
+  // most recent raw samples from the live simulator (3.2 kHz), normalised for the scope
+  const cur = { current: s.waveCurrent.slice(-SCOPE_N) };
+  const vib = { current: s.waveVib.slice(-SCOPE_N) };
+  const [ctlMsg, setCtlMsg] = useState<string | null>(null);
 
   const start = (id: Scenario) => {
-    sim.current = initState(id);
     setHitl(null);
-    setFrame(f => f + 1);
+    actions.selectScenario(id).then(() => setCtlMsg(null)).catch(e => setCtlMsg(e instanceof Error ? e.message : 'Command failed'));
   };
-  const manualRestart = () => start('normal');
+  const manualRestart = () => {
+    actions.reset().then(() => setCtlMsg(null)).catch(e => setCtlMsg(e instanceof Error ? e.message : 'Command failed'));
+  };
   const stepOnce = () => {
-    for (let i = 0; i < 30; i++) advance(1 / 30);
-    setFrame(f => f + 1);
+    actions.refresh();
   };
 
   // ------- derived display values -------
@@ -203,11 +185,33 @@ export default function Simulator() {
             </a>
           )}
           <CalibrateBadge label="thresholds are starting values" />
+          {s.motors.length > 1 && (
+            <span className="flex items-center gap-1" role="group" aria-label="Live motor">
+              {s.motors.map(m => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => actions.setMotor(m)}
+                  aria-pressed={m === s.motorId}
+                  className={`rounded-full border px-3 py-1 font-mono text-[11px] ${m === s.motorId ? 'border-[#E31E24] bg-[#E31E24]/15' : 'border-white/15 opacity-70 hover:opacity-100'}`}
+                >
+                  {m}
+                </button>
+              ))}
+            </span>
+          )}
           <span className="ml-auto font-mono text-xs opacity-60">
-            sim t = {s.t.toFixed(1)} s{(s.scenario === 'vent' || s.scenario === 'bearing') && ' · time-compressed'}
+            {s.connected
+              ? `live · ${s.motorId} · ${s.backendScenario.replace(/_/g, ' ')} · sim t = ${s.t.toFixed(1)} s`
+              : `live backend not reachable${s.error ? `: ${s.error}` : ''}`}
           </span>
         </div>
 
+        {ctlMsg && (
+          <p className="-mt-2 mb-4 rounded-xl bg-white/[0.06] px-3 py-2 font-mono text-[11px]" aria-live="polite">
+            {ctlMsg}
+          </p>
+        )}
         {report && reportMsg && (
           <p className="-mt-2 mb-4 rounded-xl bg-white/[0.06] px-3 py-2 font-mono text-[11px]" aria-live="polite">
             {reportMsg} · <a href={href('/customer')} className="underline">open my dashboard</a>
@@ -247,7 +251,8 @@ export default function Simulator() {
 
             {tripped && (
               <div className="rounded-2xl border border-[#E31E24]/50 bg-[#E31E24]/10 p-3 text-xs leading-relaxed">
-                Scenario buttons are locked. The motor never restarts on its own.
+                Scenario buttons are locked. The motor never restarts on its own
+                {s.pendingResetS != null ? ` (the simulated user presses restart in ${Math.max(0, s.pendingResetS).toFixed(0)} s)` : ''}.
                 <button
                   type="button"
                   onClick={manualRestart}
@@ -317,7 +322,7 @@ export default function Simulator() {
               <div className="col-span-2 flex items-center justify-center gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-3 md:col-span-1 md:flex-col">
                 <svg viewBox="-50 -50 100 100" className="h-20 w-20" aria-hidden>
                   <circle r={46} fill="none" stroke="rgba(255,255,255,0.15)" strokeWidth={3} />
-                  <g transform={`rotate(${s.angle.toFixed(1)})`} style={{ opacity: tripped ? 0.5 : 1 }}>
+                  <g transform={`rotate(${angle.current.toFixed(1)})`} style={{ opacity: tripped ? 0.5 : 1 }}>
                     {[0, 120, 240].map(a => (
                       <path key={a} d="M0 0 C10 -14 26 -20 38 -12 C22 -6 10 0 0 0Z" fill={tripped ? '#E31E24' : '#F6F4EF'} transform={`rotate(${a})`} />
                     ))}
@@ -354,6 +359,7 @@ export default function Simulator() {
               Illustrative: rated {RATED_A} A, commanded {CMD_RPM.toLocaleString('en-IN')} RPM, warn {TEMP_WARN} °C, stop {TEMP_STOP} °C, jam = RPM &lt; 30% and
               current &gt; 1.5× rated for 150 ms. All 🔧. Waveform time base is not to scale.
             </p>
+            <MlPanel view={s} />
           </div>
         </div>
 

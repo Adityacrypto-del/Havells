@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mixer-Grinder Monitor</title>
+<style>
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --ink: #1d2330; --muted: #5d6677; --line: #e2e5ea;
+  --accent: #2563eb; --ok: #15803d; --warn: #b45309; --bad: #b91c1c; --synth: #7c3aed;
+  --s1: #2563eb; --s2: #94a3b8; --s3: #dc2626; --s4: #059669; --s5: #d97706;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1218; --panel: #171b23; --ink: #e6e9ef; --muted: #98a2b3; --line: #2a303b;
+    --accent: #60a5fa; --ok: #4ade80; --warn: #fbbf24; --bad: #f87171; --synth: #a78bfa;
+    --s1: #60a5fa; --s2: #64748b; --s3: #f87171; --s4: #34d399; --s5: #fbbf24;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1218; --panel: #171b23; --ink: #e6e9ef; --muted: #98a2b3; --line: #2a303b;
+  --accent: #60a5fa; --ok: #4ade80; --warn: #fbbf24; --bad: #f87171; --synth: #a78bfa;
+  --s1: #60a5fa; --s2: #64748b; --s3: #f87171; --s4: #34d399; --s5: #fbbf24;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 14px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+h1 { font-size: 17px; margin: 0; font-weight: 650; }
+.badge { font-size: 11px; font-weight: 700; letter-spacing: .04em; padding: 3px 8px; border-radius: 999px; border: 1px solid currentColor; }
+.synth { color: var(--synth); }
+.note { color: var(--muted); font-size: 12px; flex-basis: 100%; }
+main { padding: 16px; display: grid; gap: 14px; max-width: 1400px; margin: 0 auto; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.card, .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; min-width: 0; }
+.card .k { color: var(--muted); font-size: 12px; }
+.card .v { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; margin-top: 2px; }
+.card .s { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.state-ok { color: var(--ok); } .state-warn { color: var(--warn); } .state-bad { color: var(--bad); }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(460px, 100%), 1fr)); gap: 14px; }
+.panel h2 { font-size: 13px; margin: 0 0 8px; font-weight: 650; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.legend { font-weight: 400; color: var(--muted); font-size: 12px; display: flex; gap: 10px; flex-wrap: wrap; }
+.legend i { display: inline-block; width: 10px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 4px; }
+canvas { width: 100%; height: 170px; display: block; }
+.list { max-height: 260px; overflow: auto; font-size: 12.5px; }
+.list div { padding: 5px 0; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 70px 1fr; gap: 8px; }
+.list time { color: var(--muted); font-variant-numeric: tabular-nums; }
+.sev-warning { color: var(--warn); } .sev-emergency, .sev-critical { color: var(--bad); font-weight: 600; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.controls + .controls { margin-top: 8px; }
+select, button, input { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 6px 9px; min-height: 34px; }
+button { cursor: pointer; } button:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+button.danger { color: var(--bad); border-color: var(--bad); }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; font-size: 13px; }
+.kv span:nth-child(odd) { color: var(--muted); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { font-size: 11.5px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); }
+.chip.FAILED { color: var(--bad); border-color: var(--bad); } .chip.DEGRADED { color: var(--warn); border-color: var(--warn); }
+#msg { color: var(--muted); font-size: 12px; }
+@media (max-width: 520px) { .card .v { font-size: 19px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>BLDC Mixer-Grinder Monitor</h1>
+  <span class="badge synth">SYNTHETIC DATA</span>
+  <span id="motor" class="badge" style="color:var(--muted)">—</span>
+  <span id="simstate" class="badge" style="color:var(--muted)">simulator: —</span>
+  <span class="note">Signals come from a simplified physics-informed simulator with assumed parameters — not measurements from a real Havells motor and not verified Havells specifications. Trips shown here are simulated software events, not hardware protection.</span>
+</header>
+<main>
+  <section class="cards">
+    <div class="card"><div class="k">Motor state</div><div class="v" id="c-phase">—</div><div class="s" id="c-scn">—</div></div>
+    <div class="card"><div class="k">Speed</div><div class="v" id="c-rpm">—</div><div class="s" id="c-target">target —</div></div>
+    <div class="card"><div class="k">Phase current RMS</div><div class="v" id="c-irms">—</div><div class="s" id="c-idc">DC bus —</div></div>
+    <div class="card"><div class="k">Winding temperature</div><div class="v" id="c-tw">—</div><div class="s" id="c-tslope">—</div></div>
+    <div class="card"><div class="k">Vibration RMS (3-axis)</div><div class="v" id="c-vib">—</div><div class="s" id="c-vib1x">1x —</div></div>
+    <div class="card"><div class="k">Data quality</div><div class="v" id="c-dq">—</div><div class="s" id="c-dqs">—</div></div>
+  </section>
+
+  <section class="grid2">
+    <div class="panel"><h2>Speed (rpm) <span class="legend"><span><i style="background:var(--s1)"></i>actual</span><span><i style="background:var(--s2)"></i>target</span></span></h2><canvas id="ch-rpm"></canvas></div>
+    <div class="panel"><h2>Current (A) <span class="legend"><span><i style="background:var(--s1)"></i>phase RMS</span><span><i style="background:var(--s5)"></i>DC bus</span><span><i style="background:var(--s4)"></i>mains RMS</span></span></h2><canvas id="ch-cur"></canvas></div>
+    <div class="panel"><h2>Temperature (°C) <span class="legend"><span><i style="background:var(--s3)"></i>winding</span><span><i style="background:var(--s5)"></i>controller</span></span></h2><canvas id="ch-temp"></canvas></div>
+    <div class="panel"><h2>Vibration features (g, per 0.5 s window) <span class="legend"><span><i style="background:var(--s1)"></i>overall RMS</span><span><i style="background:var(--s3)"></i>1x rotation</span><span><i style="background:var(--s4)"></i>bearing envelope</span></span></h2><canvas id="ch-vib"></canvas></div>
+  </section>
+
+  <section class="grid2">
+    <div class="panel"><h2>Alerts</h2><div class="list" id="alerts"><div><time></time><span style="color:var(--muted)">No alerts.</span></div></div></div>
+    <div class="panel"><h2>Event log</h2><div class="list" id="events"></div></div>
+  </section>
+
+  <section class="grid2">
+    <div class="panel">
+      <h2>Sensor health</h2>
+      <div class="chips" id="chips"></div>
+      <div id="dq-issues" class="note" style="margin-top:8px"></div>
+    </div>
+    <div class="panel">
+      <h2>Simulator ground truth <span class="legend">evaluation only — never an input to models</span></h2>
+      <div class="kv" id="gt"></div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Simulator controls</h2>
+    <div class="controls">
+      <button class="primary" data-act="start">Start</button>
+      <button data-act="pause">Pause</button>
+      <button data-act="resume">Resume</button>
+      <button data-act="stop">Stop</button>
+      <label>Time scale <input id="ts" type="number" min="0" max="100" step="0.5" value="1" style="width:70px"></label>
+      <button data-act="timescale">Apply</button>
+    </div>
+    <div class="controls">
+      <select id="scenario" aria-label="Scenario"></select>
+      <button data-act="scenario">Run scenario now</button>
+      <select id="fault" aria-label="Motor fault">
+        <option value="overload">overload</option><option value="imbalance">imbalance</option>
+        <option value="restricted_cooling">restricted cooling</option><option value="jam">jar jam (3 s)</option>
+        <option value="bearing">bearing degradation</option>
+      </select>
+      <button data-act="fault">Inject motor fault</button>
+      <select id="sfault" aria-label="Sensor fault">
+        <option value="noise_burst|vibration_x_g,vibration_y_g,vibration_z_g">EMI noise burst (accelerometer)</option>
+        <option value="stuck_sensor|winding_temp_c">stuck winding NTC</option>
+        <option value="sensor_disconnect|vibration_x_g,vibration_y_g,vibration_z_g">accelerometer disconnect</option>
+        <option value="missing_samples|phase_current_a">missing phase-current samples</option>
+        <option value="clipping|vibration_x_g,vibration_y_g,vibration_z_g">accelerometer clipping</option>
+        <option value="timestamp_gap|all">timestamp gap</option>
+      </select>
+      <button data-act="sfault">Inject sensor fault (5 s)</button>
+      <button data-act="clear">Clear faults</button>
+    </div>
+    <div class="controls">
+      <select id="speed" aria-label="Speed"><option>15000</option><option selected>18500</option><option>22000</option></select>
+      <button data-act="speed">Set speed</button>
+      <select id="load" aria-label="Load"><option>light</option><option selected>medium</option><option>heavy</option></select>
+      <button data-act="load">Set load</button>
+      <button class="danger" data-act="trip">Simulated emergency trip</button>
+      <button data-act="reset">Manual reset</button>
+      <span id="msg"></span>
+    </div>
+  </section>
+</main>
+<script>
+const API = "/api/v1";
+let motorId = null;
+const FAULT_DEFAULTS = {
+  overload: {params: {load_factor: 1.5}, ramp_s: 2},
+  imbalance: {params: {unbalance_multiplier: 4.0}, ramp_s: 3},
+  restricted_cooling: {params: {cooling_factor: 0.25}, ramp_s: 1},
+  jam: {params: {jam_torque_nm: 1.2}, ramp_s: 0, duration_s: 3},
+  bearing: {params: {impact_g: 1.2, friction_nm: 0.01}, ramp_s: 20},
+};
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const fmt = (v, d = 1) => (v === null || v === undefined || Number.isNaN(v)) ? "—" : Number(v).toFixed(d);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+
+function chart(id, xs, series, opts = {}) {
+  const cv = document.getElementById(id), dpr = window.devicePixelRatio || 1;
+  const w = cv.clientWidth, h = cv.clientHeight;
+  cv.width = w * dpr; cv.height = h * dpr;
+  const g = cv.getContext("2d"); g.scale(dpr, dpr); g.clearRect(0, 0, w, h);
+  const padL = 44, padR = 8, padT = 6, padB = 18;
+  const vals = series.flatMap(s => s.data).filter(v => v !== null && Number.isFinite(v));
+  if (!xs.length || !vals.length) { g.fillStyle = css("--muted"); g.fillText("waiting for data…", padL, h / 2); return; }
+  let lo = opts.min ?? Math.min(...vals), hi = Math.max(...vals);
+  if (opts.min === undefined) lo = Math.min(lo, hi - 1e-9);
+  if (hi - lo < 1e-9) { hi += 1; lo -= opts.min === undefined ? 1 : 0; }
+  hi += (hi - lo) * 0.08;
+  const x0 = xs[0], x1 = Math.max(xs[xs.length - 1] ?? 0, x0 + 1);
+  const X = x => padL + (x - x0) / Math.max(x1 - x0, 1e-9) * (w - padL - padR);
+  const Y = v => padT + (1 - (v - lo) / (hi - lo)) * (h - padT - padB);
+  g.strokeStyle = css("--line"); g.fillStyle = css("--muted"); g.font = "11px system-ui"; g.lineWidth = 1;
+  for (let i = 0; i <= 3; i++) {
+    const v = lo + (hi - lo) * i / 3, y = Y(v);
+    g.beginPath(); g.moveTo(padL, y); g.lineTo(w - padR, y); g.stroke();
+    g.fillText(Math.abs(v) >= 1000 ? (v / 1000).toFixed(1) + "k" : v.toFixed(Math.abs(v) < 10 ? 2 : 0), 2, y + 4);
+  }
+  g.fillText(`-${Math.round(x1 - x0)} s`, padL, h - 4); g.fillText("now", w - padR - 22, h - 4);
+  for (const s of series) {
+    g.strokeStyle = css(s.color); g.lineWidth = s.width || 1.6; g.beginPath(); let pen = false;
+    s.data.forEach((v, i) => {
+      if (v === null || !Number.isFinite(v)) { pen = false; return; }
+      const px = X(xs[i]), py = Y(v);
+      pen ? g.lineTo(px, py) : g.moveTo(px, py); pen = true;
+    });
+    g.stroke();
+  }
+}
+
+function render(d) {
+  const L = d.latest || {}, F = d.features || {}, Q = d.quality || {}, GT = d.ground_truth || {};
+  document.getElementById("motor").textContent = d.motor_id;
+  const phase = L.operating_phase || "—";
+  const pe = document.getElementById("c-phase");
+  pe.textContent = phase; pe.className = "v " + (phase === "tripped" ? "state-bad" : phase === "off" ? "" : "state-ok");
+  document.getElementById("c-scn").textContent = (L.operating_mode || "") + " · run " + fmt(L.run_time_s, 0) + " s";
+  document.getElementById("c-rpm").textContent = fmt(L.rpm, 0);
+  document.getElementById("c-target").textContent = "target " + fmt(L.target_rpm, 0) + " rpm";
+  document.getElementById("c-irms").textContent = fmt(L.phase_current_rms_a, 2) + " A";
+  document.getElementById("c-idc").textContent = "DC bus " + fmt(L.dc_bus_current_a, 2) + " A · mains " + fmt(L.mains_current_a, 2) + " A";
+  document.getElementById("c-tw").textContent = fmt(L.winding_temp_c, 1) + " °C";
+  document.getElementById("c-tslope").textContent = "slope " + fmt(F.winding_temp_slope_c_min, 1) + " °C/min · ctrl " + fmt(L.controller_temp_c, 1) + " °C";
+  document.getElementById("c-vib").textContent = fmt(F.vib_overall_rms_g, 3) + " g";
+  document.getElementById("c-vib1x").textContent = "1x " + fmt(F.vib_1x_g, 3) + " g · kurtosis x " + fmt(F.vib_x_kurtosis, 1);
+  const dq = document.getElementById("c-dq");
+  dq.textContent = Q.label || "—"; dq.className = "v " + (Q.label === "valid" ? "state-ok" : "state-warn");
+  const bad = Object.entries(Q.channels || {}).filter(([, c]) => c.state !== "OK");
+  document.getElementById("c-dqs").textContent = bad.length ? bad.map(([k, c]) => `${k}: ${c.state}`).join(", ") : "all sensors OK";
+
+  const t0 = d.readings.length ? Date.parse(d.readings[d.readings.length - 1].timestamp) : 0;
+  const xs = d.readings.map(r => (Date.parse(r.timestamp) - t0) / 1000);
+  const col = k => d.readings.map(r => r[k]);
+  chart("ch-rpm", xs, [{data: col("target_rpm"), color: "--s2", width: 1.2}, {data: col("rpm"), color: "--s1"}], {min: 0});
+  chart("ch-cur", xs, [{data: col("dc_bus_current_a"), color: "--s5", width: 1.2}, {data: col("mains_current_a"), color: "--s4", width: 1.2}, {data: col("phase_current_rms_a"), color: "--s1"}], {min: 0});
+  chart("ch-temp", xs, [{data: col("controller_temp_c"), color: "--s5"}, {data: col("winding_temp_c"), color: "--s3"}]);
+  const wt0 = d.windows.length ? Date.parse(d.windows[d.windows.length - 1].t) : 0;
+  const wx = d.windows.map(w => (Date.parse(w.t) - wt0) / 1000);
+  chart("ch-vib", wx, [{data: d.windows.map(w => w.vib_overall_rms_g), color: "--s1"}, {data: d.windows.map(w => w.vib_1x_g), color: "--s3"}, {data: d.windows.map(w => w.vib_env_bpfo_g), color: "--s4"}], {min: 0});
+
+  const tm = s => new Date(s).toLocaleTimeString([], {hour12: false});
+  document.getElementById("alerts").innerHTML = d.alerts.length
+    ? d.alerts.map(a => `<div><time>${tm(a.timestamp)}</time><span class="sev-${esc(a.severity)}">${esc(a.message)}</span></div>`).join("")
+    : `<div><time></time><span style="color:var(--muted)">No alerts.</span></div>`;
+  document.getElementById("events").innerHTML = d.events.map(e => `<div><time>${tm(e.timestamp)}</time><span class="sev-${esc(e.severity)}">${esc(e.type)} — ${esc(e.message)}</span></div>`).join("");
+  document.getElementById("chips").innerHTML = Object.entries(Q.channels || {}).map(([k, c]) => `<span class="chip ${c.state}" title="${esc(c.issues.join(", "))}">${esc(k)} ${c.state}</span>`).join("");
+  document.getElementById("dq-issues").textContent = [...(Q.issues || []), ...(Q.backend_issues || []).map(i => "backend: " + i)].join(" · ");
+  const gtRows = [["scenario", `${GT.scenario_name || "—"} (${GT.scenario_id || "—"})`], ["motor condition", GT.motor_condition],
+    ["secondary", GT.secondary_condition || "none"], ["sensor condition", GT.sensor_condition], ["severity", GT.severity],
+    ["load factor", fmt(GT.load_factor, 2)], ["true winding temp", fmt(GT.true_winding_temp_c, 1) + " °C"], ["run", d.run_id]];
+  document.getElementById("gt").innerHTML = gtRows.map(([k, v]) => `<span>${esc(k)}</span><span>${esc(v ?? "—")}</span>`).join("");
+}
+
+async function post(path, body) {
+  const r = await fetch(API + path, {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify(body || {})});
+  const j = await r.json().catch(() => ({}));
+  document.getElementById("msg").textContent = r.ok ? `ok: ${path}` : `error: ${j.detail ? JSON.stringify(j.detail) : r.status}`;
+  return j;
+}
+
+document.addEventListener("click", e => {
+  const act = e.target.dataset && e.target.dataset.act; if (!act) return;
+  const v = id => document.getElementById(id).value;
+  const A = {
+    start: () => post("/simulator/start", {time_scale: Number(v("ts"))}),
+    pause: () => post("/simulator/pause"), resume: () => post("/simulator/resume"), stop: () => post("/simulator/stop"),
+    timescale: () => post("/simulator/time-scale", {time_scale: Number(v("ts"))}),
+    scenario: () => post("/simulator/scenario", {scenario: v("scenario"), immediate: true}),
+    fault: () => post("/simulator/fault", {type: v("fault"), ...FAULT_DEFAULTS[v("fault")]}),
+    sfault: () => { const [t, ch] = v("sfault").split("|"); const p = t === "noise_burst" ? {noise_std: 1.5} : t === "clipping" ? {range_fraction: 0.1} : t === "missing_samples" ? {drop_probability: 0.6} : {};
+                    return post("/simulator/sensor-fault", {type: t, channels: ch.split(","), params: p, duration_s: 5}); },
+    clear: () => post("/simulator/clear-faults"),
+    speed: () => post("/simulator/speed", {target_rpm: Number(v("speed"))}),
+    load: () => post("/simulator/load", {level: v("load")}),
+    trip: () => post("/simulator/emergency-trip"), reset: () => post("/simulator/reset"),
+  };
+  A[act] && A[act]();
+});
+
+async function tick() {
+  try {
+    const st = await (await fetch(API + "/simulator/status")).json();
+    const s = document.getElementById("simstate");
+    s.textContent = `simulator: ${st.state}${st.paused ? " (paused)" : ""}${st.scenario ? " · " + st.scenario : ""}${st.time_scale && st.time_scale !== 1 ? " · ×" + st.time_scale : ""}`;
+    if (!motorId) {
+      const ms = await (await fetch(API + "/motors")).json();
+      motorId = st.motor_id || (ms[0] && ms[0].motor_id);
+    }
+    if (motorId) {
+      const r = await fetch(`${API}/motors/${motorId}/live`);
+      if (r.ok) render(await r.json());
+    }
+  } catch (err) { document.getElementById("msg").textContent = "backend unreachable"; }
+}
+fetch(API + "/simulator/scenarios").then(r => r.json()).then(sc => {
+  document.getElementById("scenario").innerHTML = Object.entries(sc).map(([k, s]) => `<option value="${esc(k)}">${esc(k)}${s.combined ? " (combined)" : ""}</option>`).join("");
+});
+tick(); setInterval(tick, 1000);
+</script>
+</body>
+</html>

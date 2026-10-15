@@ -1,0 +1,93 @@
+# Motor profiles for the SYNTHETIC BLDC mixer-grinder model.
+#
+# IMPORTANT: none of these values are Havells specifications. Havells publishes
+# marketing figures (e.g. "800 W BLDC motor") but not rated phase current, RPM,
+# winding class, inertia or vibration limits. Every parameter below is an
+# engineering ASSUMPTION chosen so the simulated signals are physically coherent.
+# Replace them with measurements from a real unit before drawing any diagnostic
+# conclusions. `verified: false` is carried into every dataset manifest.
+
+profiles:
+  bldc_800w_assumed:
+    verified: false
+    description: >
+      Generic 800 W-class BLDC mixer-grinder model. 230 V / 50 Hz single-phase input,
+      rectified to a ~310 V DC bus, 3-phase inverter. Parameters are assumptions.
+    electrical:
+      mains_voltage_rms_v: 230.0        # assumption: Indian single-phase mains
+      mains_frequency_hz: 50.0
+      power_factor: 0.92                # assumption (depends on PFC stage)
+      rectifier_drop_v: 4.0             # assumption
+      dc_bus_capacitor_ripple_v_per_a: 3.0   # 100 Hz ripple grows with load (assumption)
+      phase_resistance_ohm: 1.6         # assumption, at 25 C
+      copper_temp_coeff_per_c: 0.00393  # copper, physical constant
+      ke_v_s_per_rad: 0.115             # back-EMF constant (assumption)
+      kt_nm_per_a: 0.115                # torque constant ~= ke in SI (assumption)
+      pole_pairs: 2                     # assumption
+      current_limit_a: 6.5              # controller current limit, ~2.5x rated (assumption)
+      inverter_loss_w_per_a2: 2.0       # conduction + switching loss model (assumption)
+      inverter_fixed_loss_w: 6.0
+    mechanical:
+      inertia_kg_m2: 1.5e-4             # rotor + coupler + blade (assumption)
+      viscous_friction_nm_s: 2.0e-6
+      coulomb_friction_nm: 0.006
+      windage_coeff_nm_s2: 1.1e-9       # fan/windage torque ~ w^2 (~10 W at rated)
+      rated_rpm: 20000                  # README assumes 15,000-22,000 RPM
+      speed_settings_rpm: [15000, 18500, 22000]   # knob positions 1/2/3 (assumption)
+      startup_ramp_s: [0.8, 1.6]        # soft-start duration range (varied per recording)
+      speed_kp: 0.05                    # PI speed controller gains (A per rad/s)
+      speed_ki: 0.3
+      blade_count: 4                    # blade-pass vibration at 4x rotation (assumption)
+    load:
+      # Load torque = rated_load_torque_nm * load_factor * (w / w_rated)^2 + coulomb part.
+      rated_load_torque_nm: 0.30
+      levels: {light: 0.35, medium: 0.65, heavy: 0.95}
+      overload_factor_range: [1.25, 1.7]
+      jam_torque_nm_range: [0.9, 1.4]   # exceeds what the current limit can deliver
+    thermal:
+      # Two-node lumped model: winding and controller heatsink, each cooled to ambient.
+      winding_heat_capacity_j_per_c: 60.0   # winding hot-spot node (tau ~45 s with fan)
+      winding_r_th_still_c_per_w: 3.0   # thermal resistance with no airflow
+      fan_cooling_gain: 3.0             # R_th = R_still / (0.6+0.4cf) / (1 + cf * gain * w/w_rated)
+      controller_heat_capacity_j_per_c: 90.0
+      controller_r_th_c_per_w: 1.4
+      iron_loss_w_at_rated: 18.0        # ~ (w/w_rated)^1.5
+      ambient_c_range: [22.0, 40.0]
+    vibration:
+      # Accelerations in g at the accelerometer, at rated speed.
+      residual_unbalance_g_at_rated: 0.25   # healthy 1x amplitude (scales with w^2)
+      harmonic_2x_ratio: 0.18
+      harmonic_3x_ratio: 0.08
+      blade_pass_g_per_load: 0.12           # blade-pass amplitude per unit load factor
+      broadband_noise_g: 0.06               # healthy broadband floor while running
+      axis_gain: {x: 1.0, y: 0.85, z: 0.45} # radial x/y, axial z (rigid bearing-housing mount)
+      bearing_bpfo_order: 3.05              # outer-race defect order (assumed geometry)
+      bearing_resonance_hz: 1250.0          # structural resonance excited by impacts (< Nyquist)
+      bearing_ring_decay_s: 0.0006
+      bearing_impact_probability: 0.3       # fraction of defect passes that produce an impact
+    mode_effects:
+      # Jar / grinding mode changes the load character, not the motor.
+      dry_grinding:   {load_noise: 0.18, impact_rate_hz: 6.0, impact_g: 0.9, load_bias: 0.05}
+      wet_grinding:   {load_noise: 0.08, impact_rate_hz: 0.0, impact_g: 0.0, load_bias: 0.10}
+      chutney:        {load_noise: 0.12, impact_rate_hz: 2.0, impact_g: 0.5, load_bias: 0.15}
+      blending:       {load_noise: 0.05, impact_rate_hz: 0.0, impact_g: 0.0, load_bias: 0.0}
+
+# A synthetic population of motor instances. Each instance applies seeded,
+# multiplicative manufacturing variation to the base profile, so the dataset
+# can be split by motor without leakage.
+population:
+  base_profile: bldc_800w_assumed
+  count: 15
+  id_format: "MOTOR_{:03d}"
+  seed: 20261014
+  variation_sigma:            # relative 1-sigma variation per instance
+    kt_nm_per_a: 0.03
+    ke_v_s_per_rad: 0.03
+    phase_resistance_ohm: 0.05
+    inertia_kg_m2: 0.05
+    coulomb_friction_nm: 0.15
+    residual_unbalance_g_at_rated: 0.25
+    broadband_noise_g: 0.15
+    winding_r_th_still_c_per_w: 0.08
+    winding_heat_capacity_j_per_c: 0.06
+    bearing_resonance_hz: 0.04

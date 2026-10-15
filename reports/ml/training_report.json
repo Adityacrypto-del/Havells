@@ -1,0 +1,736 @@
+{
+ "synthetic_only": true,
+ "dataset_id": "synthetic_v2@2026-10-15T03:19:47+00:00#seed1234",
+ "split_id": "split-05224efa778e",
+ "split": {
+  "split_by": "motor_id",
+  "dataset_id": "synthetic_v2@2026-10-15T03:19:47+00:00#seed1234",
+  "motors": {
+   "test": [
+    "MOTOR_002",
+    "MOTOR_004",
+    "MOTOR_011"
+   ],
+   "train": [
+    "MOTOR_001",
+    "MOTOR_006",
+    "MOTOR_007",
+    "MOTOR_009",
+    "MOTOR_010",
+    "MOTOR_012",
+    "MOTOR_013",
+    "MOTOR_014",
+    "MOTOR_015"
+   ],
+   "validation": [
+    "MOTOR_003",
+    "MOTOR_005",
+    "MOTOR_008"
+   ]
+  },
+  "runs_per_split": {
+   "test": 90,
+   "train": 267,
+   "validation": 93
+  },
+  "windows_per_split": {
+   "train": 19469,
+   "validation": 6732,
+   "test": 6567
+  },
+  "note": "assigned per motor by the generator before windowing; overlapping windows never cross splits",
+  "split_id": "split-05224efa778e"
+ },
+ "classifier_window_selection": {
+  "total": 32768,
+  "excluded_sensor_fault_windows (evaluated as data quality)": 1072,
+  "excluded_invalid_or_unsuitable_quality": 0,
+  "excluded_motor_not_running (off / tripped / coast-down)": 5573,
+  "excluded_unsupported_label": 0,
+  "kept": 26123
+ },
+ "class_counts": {
+  "train": {
+   "normal": 7233,
+   "overload": 2124,
+   "bearing_degradation": 2074,
+   "overheating": 2001,
+   "imbalance": 1970,
+   "jar_jam": 36
+  },
+  "validation": {
+   "normal": 2560,
+   "imbalance": 856,
+   "bearing_degradation": 742,
+   "overload": 591,
+   "overheating": 562,
+   "jar_jam": 14
+  },
+  "test": {
+   "normal": 2564,
+   "bearing_degradation": 722,
+   "overheating": 698,
+   "imbalance": 693,
+   "overload": 676,
+   "jar_jam": 7
+  }
+ },
+ "isolation_forest": {
+  "version": "isolation_forest-20261015T090913-4b3f56c1",
+  "test_overall": {
+   "tp": 1172,
+   "fp": 32,
+   "fn": 1624,
+   "tn": 2532,
+   "false_positive_rate_healthy": 0.0124804992199688,
+   "recall_abnormal": 0.41917024320457796,
+   "precision": 0.973421926910299,
+   "f1": 0.5860000000000001,
+   "roc_auc": 0.8147824840032228,
+   "pr_auc": 0.8505735613464496
+  },
+  "test_per_operating_mode": {
+   "blending": {
+    "tp": 282,
+    "fp": 10,
+    "fn": 143,
+    "tn": 871,
+    "false_positive_rate_healthy": 0.011350737797956867,
+    "recall_abnormal": 0.6635294117647059,
+    "precision": 0.9657534246575342,
+    "f1": 0.7866108786610878,
+    "roc_auc": 0.9383134139013153,
+    "pr_auc": 0.8831650246715297
+   },
+   "chutney": {
+    "tp": 181,
+    "fp": 6,
+    "fn": 338,
+    "tn": 1127,
+    "false_positive_rate_healthy": 0.00529567519858782,
+    "recall_abnormal": 0.348747591522158,
+    "precision": 0.9679144385026738,
+    "f1": 0.5127478753541077,
+    "roc_auc": 0.922165138675605,
+    "pr_auc": 0.8612942640961568
+   },
+   "dry_grinding": {
+    "tp": 190,
+    "fp": 2,
+    "fn": 523,
+    "tn": 237,
+    "false_positive_rate_healthy": 0.008368200836820083,
+    "recall_abnormal": 0.2664796633941094,
+    "precision": 0.9895833333333334,
+    "f1": 0.4198895027624309,
+    "roc_auc": 0.7950964455685506,
+    "pr_auc": 0.9189654909205921
+   },
+   "wet_grinding": {
+    "tp": 519,
+    "fp": 14,
+    "fn": 620,
+    "tn": 297,
+    "false_positive_rate_healthy": 0.04501607717041801,
+    "recall_abnormal": 0.4556628621597893,
+    "precision": 0.9737335834896811,
+    "f1": 0.6208133971291866,
+    "roc_auc": 0.8179341612346815,
+    "pr_auc": 0.9385540222510471
+   }
+  },
+  "test_recall_per_fault_class": {
+   "bearing_degradation": 0.4903047091412742,
+   "imbalance": 0.8715728715728716,
+   "jar_jam": 0.8571428571428571,
+   "overheating": 0.011461318051575931,
+   "overload": 0.2958579881656805
+  },
+  "detection_delay_s": {
+   "overload": {
+    "median_s": 1.778,
+    "p90_s": 5.489399999999998,
+    "detected_runs": 10,
+    "missed_runs": 4
+   },
+   "imbalance": {
+    "median_s": 1.205,
+    "p90_s": 2.001800000000001,
+    "detected_runs": 14,
+    "missed_runs": 0
+   },
+   "overheating": {
+    "median_s": 32.5415,
+    "p90_s": 47.286500000000004,
+    "detected_runs": 6,
+    "missed_runs": 3
+   },
+   "jar_jam": {
+    "median_s": 0.30299999999999994,
+    "p90_s": 0.45139999999999975,
+    "detected_runs": 9,
+    "missed_runs": 0
+   },
+   "bearing_degradation": {
+    "median_s": 9.0225,
+    "p90_s": 15.003399999999985,
+    "detected_runs": 10,
+    "missed_runs": 0
+   }
+  },
+  "note": "synthetic test set; FPR is per 1 s window, not converted to real-world alarm rates",
+  "thresholds": {
+   "global": 0.5299429906585267,
+   "per_operating_mode": {
+    "blending": 0.49098004765031833,
+    "chutney": 0.553189654131217,
+    "dry_grinding": 0.4979656638713133,
+    "wet_grinding": 0.46479715721024206
+   },
+   "calibration": "0.980 quantile of VALIDATION healthy windows (target FPR 0.02)"
+  }
+ },
+ "xgboost": {
+  "version": "xgboost-20261015T091217-60c5cf35",
+  "selected_params": {
+   "n_estimators": 600,
+   "learning_rate": 0.1,
+   "max_depth": 3,
+   "subsample": 0.8,
+   "colsample_bytree": 0.8,
+   "reg_alpha": 0.0,
+   "reg_lambda": 5.0,
+   "min_child_weight": 1.0
+  },
+  "search": [
+   {
+    "params": {
+     "n_estimators": 600,
+     "learning_rate": 0.05,
+     "max_depth": 5,
+     "subsample": 0.8,
+     "colsample_bytree": 0.8,
+     "reg_alpha": 0.0,
+     "reg_lambda": 1.0,
+     "min_child_weight": 1.0
+    },
+    "best_iteration": 175,
+    "val_macro_f1": 0.8461774358491336
+   },
+   {
+    "params": {
+     "n_estimators": 600,
+     "learning_rate": 0.05,
+     "max_depth": 4,
+     "subsample": 0.8,
+     "colsample_bytree": 0.8,
+     "reg_alpha": 0.0,
+     "reg_lambda": 1.0,
+     "min_child_weight": 1.0
+    },
+    "best_iteration": 203,
+    "val_macro_f1": 0.8476112760779979
+   },
+   {
+    "params": {
+     "n_estimators": 600,
+     "learning_rate": 0.05,
+     "max_depth": 6,
+     "subsample": 0.8,
+     "colsample_bytree": 0.8,
+     "reg_alpha": 0.0,
+     "reg_lambda": 1.0,
+     "min_child_weight": 3.0
+    },
+    "best_iteration": 162,
+    "val_macro_f1": 0.8447851795140154
+   },
+   {
+    "params": {
+     "n_estimators": 600,
+     "learning_rate": 0.1,
+     "max_depth": 3,
+     "subsample": 0.8,
+     "colsample_bytree": 0.8,
+     "reg_alpha": 0.0,
+     "reg_lambda": 5.0,
+     "min_child_weight": 1.0
+    },
+    "best_iteration": 161,
+    "val_macro_f1": 0.8490966886451519
+   }
+  ],
+  "excluded_classes_no_examples": [],
+  "test": {
+   "n": 5360,
+   "accuracy": 0.8623134328358208,
+   "balanced_accuracy": 0.8860337606812089,
+   "macro_f1": 0.8785708802599008,
+   "weighted_f1": 0.8629561147734195,
+   "per_class": {
+    "normal": {
+     "precision": 0.8968318440292445,
+     "recall": 0.8611544461778471,
+     "f1": 0.8786311181854357,
+     "support": 2564
+    },
+    "overload": {
+     "precision": 0.7994987468671679,
+     "recall": 0.9437869822485208,
+     "f1": 0.8656716417910447,
+     "support": 676
+    },
+    "imbalance": {
+     "precision": 1.0,
+     "recall": 0.987012987012987,
+     "f1": 0.9934640522875817,
+     "support": 693
+    },
+    "overheating": {
+     "precision": 0.6316526610644257,
+     "recall": 0.6461318051575932,
+     "f1": 0.6388101983002833,
+     "support": 698
+    },
+    "jar_jam": {
+     "precision": 1.0,
+     "recall": 1.0,
+     "f1": 1.0,
+     "support": 7
+    },
+    "bearing_degradation": {
+     "precision": 0.9122302158273381,
+     "recall": 0.8781163434903048,
+     "f1": 0.89484827099506,
+     "support": 722
+    }
+   },
+   "confusion_matrix": {
+    "labels": [
+     "normal",
+     "overload",
+     "imbalance",
+     "overheating",
+     "jar_jam",
+     "bearing_degradation"
+    ],
+    "matrix": [
+     [
+      2208,
+      47,
+      0,
+      254,
+      0,
+      55
+     ],
+     [
+      29,
+      638,
+      0,
+      8,
+      0,
+      1
+     ],
+     [
+      8,
+      0,
+      684,
+      1,
+      0,
+      0
+     ],
+     [
+      141,
+      101,
+      0,
+      451,
+      0,
+      5
+     ],
+     [
+      0,
+      0,
+      0,
+      0,
+      7,
+      0
+     ],
+     [
+      76,
+      12,
+      0,
+      0,
+      0,
+      634
+     ]
+    ]
+   },
+   "latency": {
+    "single_window": {
+     "p50_ms": 4.8990500217769295,
+     "p95_ms": 6.548125020344741
+    },
+    "batch_mean_ms_per_window": 0.012466679096965591
+   },
+   "uncertainty_policy": {
+    "fraction_uncertain": 0.09757462686567164,
+    "accuracy_when_certain": 0.9088277858176556,
+    "accuracy_when_uncertain": 0.4321223709369025
+   },
+   "calibration": {
+    "temperature": 0.9653690921159888,
+    "validation_ece_before": 0.019191626013724462,
+    "validation_ece_after": 0.018722712719384478,
+    "test_ece": 0.021965289127026,
+    "test_brier": 0.19842831790447235,
+    "note": "probabilities are calibrated against synthetic labels only; not a probability of physical failure"
+   },
+   "breakdown": {
+    "motor_id": {
+     "MOTOR_002": {
+      "n": 1715,
+      "accuracy": 0.9020408163265307,
+      "macro_f1": 0.9053031299110526
+     },
+     "MOTOR_004": {
+      "n": 1866,
+      "accuracy": 0.8783494105037514,
+      "macro_f1": 0.8848262192022448
+     },
+     "MOTOR_011": {
+      "n": 1779,
+      "accuracy": 0.807195053400787,
+      "macro_f1": 0.8424411875277609
+     }
+    },
+    "operating_mode": {
+     "blending": {
+      "n": 1306,
+      "accuracy": 0.9479326186830015,
+      "macro_f1": 0.8922226707811874
+     },
+     "chutney": {
+      "n": 1652,
+      "accuracy": 0.8420096852300242,
+      "macro_f1": 0.8311850872362779
+     },
+     "dry_grinding": {
+      "n": 952,
+      "accuracy": 0.7447478991596639,
+      "macro_f1": 0.8091679088107661
+     },
+     "wet_grinding": {
+      "n": 1450,
+      "accuracy": 0.8855172413793103,
+      "macro_f1": 0.9016936148747704
+     }
+    },
+    "load_level": {
+     "heavy": {
+      "n": 2588,
+      "accuracy": 0.8226429675425039,
+      "macro_f1": 0.8584575864938689
+     },
+     "light": {
+      "n": 938,
+      "accuracy": 0.9712153518123667,
+      "macro_f1": 0.7159968843804215
+     },
+     "medium": {
+      "n": 1834,
+      "accuracy": 0.8625954198473282,
+      "macro_f1": 0.8974052287462125
+     }
+    },
+    "label_severity": {
+     "high": {
+      "n": 889,
+      "accuracy": 0.9516310461192351,
+      "macro_f1": 0.8101109548393793
+     },
+     "low": {
+      "n": 728,
+      "accuracy": 0.6620879120879121,
+      "macro_f1": 0.6313498010340718
+     },
+     "medium": {
+      "n": 1179,
+      "accuracy": 0.9211195928753181,
+      "macro_f1": 0.788544956591457
+     },
+     "none": {
+      "n": 2564,
+      "accuracy": 0.8611544461778471,
+      "macro_f1": 0.23134953897736799
+     }
+    },
+    "speed_setting_rpm": {
+     "15000.0": {
+      "n": 1867,
+      "accuracy": 0.9319764327798608,
+      "macro_f1": 0.7885006879529657
+     },
+     "18500.0": {
+      "n": 1719,
+      "accuracy": 0.8615474112856312,
+      "macro_f1": 0.7277009626681465
+     },
+     "22000.0": {
+      "n": 1774,
+      "accuracy": 0.7897406989853438,
+      "macro_f1": 0.8401302534701278
+     }
+    }
+   }
+  },
+  "top_features_gain": [
+   [
+    "iph_peak_a",
+    231.4716796875
+   ],
+   [
+    "rpm_deviation_frac",
+    211.31625366210938
+   ],
+   [
+    "vib_x_spec_centroid_hz",
+    108.6142578125
+   ],
+   [
+    "vib_y_band1_energy",
+    98.12665557861328
+   ],
+   [
+    "vib_x_spec_energy",
+    81.827880859375
+   ],
+   [
+    "vib_1x_g",
+    76.89720153808594
+   ],
+   [
+    "iph_ptp",
+    74.81869506835938
+   ],
+   [
+    "vib_blade_pass_g",
+    74.75843048095703
+   ],
+   [
+    "vib_x_std",
+    74.71807098388672
+   ],
+   [
+    "vib_x_band3_energy",
+    69.20082092285156
+   ],
+   [
+    "iph_sideband_ratio",
+    63.53240203857422
+   ],
+   [
+    "iph_fundamental_a",
+    62.01137924194336
+   ],
+   [
+    "iph_rate_max_a_s",
+    60.521888732910156
+   ],
+   [
+    "vib_x_rms",
+    60.11307144165039
+   ],
+   [
+    "vib_3x_g",
+    57.67964172363281
+   ]
+  ]
+ },
+ "xgboost_vibration_only": {
+  "version": "xgboost_vibration_only-20261015T091445-16191650",
+  "test": {
+   "accuracy": 0.7910447761194029,
+   "balanced_accuracy": 0.8177635603838027,
+   "macro_f1": 0.7542170701583281,
+   "weighted_f1": 0.7976234337704393,
+   "per_class": {
+    "normal": {
+     "precision": 0.8515590689503733,
+     "recall": 0.7562402496099844,
+     "f1": 0.8010741582317703,
+     "support": 2564
+    },
+    "overload": {
+     "precision": 0.7799511002444988,
+     "recall": 0.9437869822485208,
+     "f1": 0.8540829986613119,
+     "support": 676
+    },
+    "imbalance": {
+     "precision": 1.0,
+     "recall": 0.9855699855699855,
+     "f1": 0.9927325581395349,
+     "support": 693
+    },
+    "overheating": {
+     "precision": 0.356651376146789,
+     "recall": 0.4455587392550143,
+     "f1": 0.3961783439490446,
+     "support": 698
+    },
+    "jar_jam": {
+     "precision": 0.4,
+     "recall": 0.8571428571428571,
+     "f1": 0.5454545454545454,
+     "support": 7
+    },
+    "bearing_degradation": {
+     "precision": 0.9539568345323741,
+     "recall": 0.9182825484764543,
+     "f1": 0.9357798165137615,
+     "support": 722
+    }
+   }
+  }
+ },
+ "noise_robustness": {
+  "runs": 27,
+  "levels": {
+   "none": {
+    "extra_noise_std": {
+     "vibration_g": 0.0,
+     "phase_current_a": 0.0
+    },
+    "windows": 1484,
+    "macro_f1": 0.876263730835884,
+    "balanced_accuracy": 0.8683832338891296,
+    "windows_blocked_by_quality": 437
+   },
+   "moderate": {
+    "extra_noise_std": {
+     "vibration_g": 0.05,
+     "phase_current_a": 0.1
+    },
+    "windows": 1484,
+    "macro_f1": 0.7473028443738382,
+    "balanced_accuracy": 0.7480745703549171,
+    "windows_blocked_by_quality": 437
+   },
+   "high": {
+    "extra_noise_std": {
+     "vibration_g": 0.15,
+     "phase_current_a": 0.3
+    },
+    "windows": 1484,
+    "macro_f1": 0.5578434976865209,
+    "balanced_accuracy": 0.6011519379869225,
+    "windows_blocked_by_quality": 437
+   }
+  }
+ },
+ "shortcut_probe": {
+  "features": [
+   "winding_temp_c",
+   "winding_temp_max_c",
+   "controller_temp_c",
+   "run_time_s"
+  ],
+  "test_macro_f1": 0.29708662239024514,
+  "per_class_recall": {
+   "normal": 0.4333073322932917,
+   "overload": 0.14792899408284024,
+   "imbalance": 0.5180375180375181,
+   "overheating": 0.7034383954154728,
+   "jar_jam": 0.8571428571428571,
+   "bearing_degradation": 0.08725761772853186
+  },
+  "warning": false,
+  "note": "high scores mean temperature level / run time alone reveal the class (dataset shortcut)"
+ },
+ "data_quality_eval": {
+  "clipping": {
+   "windows": 96,
+   "dq_state": {
+    "valid": 79,
+    "degraded": 17
+   },
+   "dq_label": {
+    "valid": 79,
+    "clipping": 17
+   },
+   "blocked_from_xgboost": 0.0
+  },
+  "missing_samples": {
+   "windows": 65,
+   "dq_state": {
+    "degraded": 49,
+    "invalid": 16
+   },
+   "dq_label": {
+    "missing_samples": 59,
+    "noise_burst": 6
+   },
+   "blocked_from_xgboost": 0.24615384615384617
+  },
+  "noise_burst": {
+   "windows": 99,
+   "dq_state": {
+    "degraded": 96,
+    "valid": 3
+   },
+   "dq_label": {
+    "noise_burst": 96,
+    "valid": 3
+   },
+   "blocked_from_xgboost": 0.0
+  },
+  "sensor_disconnect": {
+   "windows": 678,
+   "dq_state": {
+    "invalid": 674,
+    "degraded": 4
+   },
+   "dq_label": {
+    "sensor_disconnect": 661,
+    "clipping": 17
+   },
+   "blocked_from_xgboost": 0.9941002949852508
+  },
+  "stuck_sensor": {
+   "windows": 101,
+   "dq_state": {
+    "invalid": 41,
+    "valid": 36,
+    "degraded": 24
+   },
+   "dq_label": {
+    "stuck_sensor": 65,
+    "valid": 36
+   },
+   "blocked_from_xgboost": 0.40594059405940597
+  },
+  "timestamp_gap": {
+   "windows": 33,
+   "dq_state": {
+    "invalid": 17,
+    "degraded": 16
+   },
+   "dq_label": {
+    "timestamp_gap": 33
+   },
+   "blocked_from_xgboost": 0.8484848484848485
+  },
+  "valid": {
+   "windows": 31696,
+   "dq_state": {
+    "valid": 31685,
+    "degraded": 11
+   },
+   "dq_label": {
+    "valid": 31685,
+    "noise_burst": 11
+   },
+   "blocked_from_xgboost": 0.0
+  }
+ }
+}
