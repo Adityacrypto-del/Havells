@@ -99,8 +99,12 @@ export async function monitorEvents(limit = 40) {
     .map(e => ({ ...e, importedAs: imported.get(`${e.motor_id}:${e.id}`) ?? null }));
 }
 
-/** Events worth an investigation: anything that is not routine info. */
-const INVESTIGABLE = (e: PyEvent) => e.severity !== 'info' || /trip|stop|fault|anomal/i.test(e.type);
+/**
+ * Events worth an investigation: detections only. Simulator bookkeeping (start/stop commands, scenario changes) and
+ * `fault_injected` / `fault_cleared` (the simulator's own ground truth) are never shown as detections.
+ */
+const SIM_ONLY = /injected|cleared|motor_start|motor_stop|scenario|session|reset|pause|resume/i;
+const INVESTIGABLE = (e: PyEvent) => !SIM_ONLY.test(e.type) && (e.severity !== 'info' || /trip|anomal|quality/i.test(e.type));
 
 function importedMap() {
   const rows = liveDb()
