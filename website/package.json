@@ -7,7 +7,7 @@
     "dev": "vite",
     "server": "node --env-file-if-exists=server/.env --watch server/index.ts",
     "seed": "node --env-file-if-exists=server/.env server/seed.ts",
-    "test": "node --test server/policy.test.ts",
+    "test": "node --test server/policy.test.ts src/lib/monitor.test.ts",
     "build": "tsc -b && vite build",
     "start": "NODE_ENV=production node --env-file-if-exists=server/.env server/index.ts",
     "preview": "vite preview"

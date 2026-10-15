@@ -21,6 +21,29 @@ Production: `npm run build && npm start` serves the site and the API together on
 
 Demo logins after `npm run seed`: `customer@demo.local` / `service@demo.local`, password `demo-pass-123`.
 
+## Agent Ops: LangGraph agents on Gemini (`#/ops`, service-team login)
+
+The agents live in `server/agents/` (LangGraph.js + `@langchain/google-genai`).
+
+- **Fault investigation.** A planner (Gemini) reasons about a fault event and builds a dependency graph of agents.
+  Code enforces the required agents and the safety ordering. The agents are:
+  sensor-health, trend, ML-model, diagnostic, root-cause, fleet-similarity, safety gate, recommendation, ticket, the human
+  review gate (a LangGraph interrupt) and learning. The run produces a ticket, a review and a service-confirmed label in
+  `data/mixer/live.db`.
+- **Fleet review.** Statistics → a Gemini analyst report.
+- **Gemini key.** Set `GEMINI_API_KEY` in `server/.env`, or paste a key on the dashboard. Defaults:
+  `GEMINI_MODEL=gemini-3.5-flash` and `GEMINI_REASONING_MODEL=gemini-3.1-pro-preview`. If a model is retired, out of quota or
+  overloaded, the agent falls back through `GEMINI_FALLBACK_MODELS`. Without a key, every LLM agent uses its rule-based
+  answer.
+- **Trained models (`havells_monitor`).** The **ML-model agent** reads the Isolation Forest + XGBoost results for the
+  windows around an event: class votes, confidence, anomaly scores, TreeSHAP features, and test F1 from
+  `reports/ml/training_report.json`. It feeds them to the diagnostic agent.
+  - Only motors of the Python monitoring backend (`MOTOR_001`, `MOTOR_002`) have model scores. The Node live fleet
+    (`LIVE_00x`) streams edge summaries, not the raw 3.2 kHz signals the models need.
+  - To investigate a backend event, use **Start a workflow → Monitoring backend events**. The event and its model windows
+    are first copied into `live.db`. This needs `python -m havells_monitor.backend` running (`PY_API_URL`, default
+    `http://127.0.0.1:8020`).
+
 ## Accounts, location and alerts
 
 | | Customer | Havells service team |
@@ -123,10 +146,11 @@ assistant gets a WebRTC conversation token from `GET /api/agent/session` using t
 |---|---|
 | `src/data/project.ts` | All page content. Taken from the project README. Edit text here, not in components. |
 | `src/sim/engine.ts` | Simulator physics, Loop 1 reflex rules, root-cause scoring. No React. |
+| `server/agents/` | Agent Ops: `investigation.ts` + `fleetReview.ts` (LangGraph graphs), `runs.ts` execution, `llm.ts` Gemini, `settings.ts` key/models, `monitor.ts` bridge to the Python models, `store.ts` run records. |
 | `server/` | API: `index.ts` routes, `liveFleet.ts` + `liveDb.ts` live generator and fault capture, `fleet.ts` + `npz.ts` + `evaluate.ts` recorded-fleet streaming, `policy.ts` alert rules, `callAgent.ts` ElevenLabs/Twilio, `locality.ts` centre assignment, `db.ts` schema. Data in `server/data/` (git-ignored). |
-| `src/App.tsx` | Page map. Hash routes: `#/`, `#/architecture`, `#/sensors`, `#/simulator`, `#/live`, `#/database`, `#/safety`, `#/agents`, `#/roadmap`, plus `#/login`, `#/signup`, `#/customer`, `#/service`. |
+| `src/App.tsx` | Page map. Hash routes: `#/`, `#/ops`, `#/live`, `#/monitor`, `#/simulator`, `#/database`, plus `#/login`, `#/signup`, `#/customer`, `#/service`. |
 | `src/hooks/useRoute.ts` | Tiny hash router + the route list the navbar, footer and prev/next links use. |
-| `src/components/` | One file per section (Hero, ArchitectureFlow, Simulator, …). |
+| `src/components/` | One file per section (Hero, Simulator, MonitorPage, …); `ops/` is the Agent Ops dashboard. |
 | `src/hooks/` | Router, count-up, reveal-on-scroll, rAF loop, mobile/reduced-motion. |
 | `public/stages/` | Hero carousel images (background removed). Swap a file to change a stage's picture. |
 

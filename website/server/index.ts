@@ -2,7 +2,7 @@
  * Havells predictive-safety API. Plain node:http, node:sqlite, node:crypto (Node >= 23.6).
  * Run: npm run server   (dev, with Vite proxying /api)   or   npm start   (serves dist/ too)
  */
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { createServer, request as httpRequest, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,6 +32,7 @@ import { statSync } from 'node:fs';
 import type { DatabaseSync } from 'node:sqlite';
 import { AGENTS, WORKFLOWS } from './agents/registry.ts';
 import { knowledge, recentEvents } from './agents/context.ts';
+import { importMonitorEvent, monitorEvents, MonitorUnavailable, PY_API as MONITOR_URL } from './agents/monitor.ts';
 import { cancel as cancelRun, review as reviewRun, RunError, startFleetReview, startInvestigation } from './agents/runs.ts';
 import { activeRuns, investigatedEvents, listRuns as listAgentRuns, runStats, runWithSteps, subscribe as subscribeAgents } from './agents/store.ts';
 import { agentModel, agentOverride, listModels, publicSettings, setAgentModel, setApiKey, setAutoInvestigate, setTierModel } from './agents/settings.ts';
@@ -645,6 +646,15 @@ route('GET', '/api/agents/events', (req, res) => {
   send(res, 200, { events: recentEvents(40).map(e => ({ ...e, run: runs.get(e.event_id as number) ?? null })) });
 });
 
+route('GET', '/api/agents/monitor/events', async (req, res) => {
+  requireUser(req, 'service');
+  try {
+    send(res, 200, { url: MONITOR_URL, reachable: true, events: await monitorEvents(40) });
+  } catch (e) {
+    send(res, 200, { url: MONITOR_URL, reachable: false, events: [], error: (e as Error).message });
+  }
+});
+
 route('GET', '/api/agents/runs', (req, res) => {
   requireUser(req, 'service');
   send(res, 200, { runs: listAgentRuns(100) });
@@ -661,6 +671,18 @@ route('POST', '/api/agents/runs', async (req, res) => {
   const u = requireUser(req, 'service');
   const b = await readJson(req);
   const by = `service:${u.id} ${u.name}`;
+  if (b.workflow === 'fault_investigation' && b.source === 'monitor') {
+    const motorId = str(b.motorId, 'motorId', { max: 40 });
+    const pyId = Number(b.monitorEventId);
+    if (!/^[A-Z0-9_]+$/.test(motorId) || !Number.isInteger(pyId) || pyId < 1) throw bad('motorId and monitorEventId are required');
+    let eventId: number;
+    try {
+      eventId = await importMonitorEvent(motorId, pyId);
+    } catch (e) {
+      throw new HttpError(e instanceof MonitorUnavailable ? 503 : 404, (e as Error).message);
+    }
+    return send(res, 201, { id: asHttp(() => startInvestigation(eventId, 'manual', by)) });
+  }
   if (b.workflow === 'fault_investigation') {
     const eventId = Number(b.eventId);
     if (!Number.isInteger(eventId) || eventId < 1) throw bad('eventId is required');
@@ -761,8 +783,24 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse) {
   }
 }
 
+// ---- Python monitoring backend (live synthetic simulator, data pipeline, Isolation Forest + XGBoost) ----
+// Same-origin pass-through so the site can reach it in production mode too (dev mode uses the Vite proxy).
+const PY_API = new URL(process.env.PY_API_URL ?? 'http://127.0.0.1:8020');
+function proxyPython(req: IncomingMessage, res: ServerResponse) {
+  const up = httpRequest(
+    { host: PY_API.hostname, port: PY_API.port, method: req.method, path: req.url, headers: { ...req.headers, host: PY_API.host } },
+    r => {
+      res.writeHead(r.statusCode ?? 502, r.headers);
+      r.pipe(res);
+    },
+  );
+  up.on('error', () => send(res, 502, { error: 'Monitoring backend not reachable. Start it: python -m havells_monitor.backend' }));
+  req.pipe(up);
+}
+
 createServer(async (req, res) => {
   const path = new URL(req.url ?? '/', 'http://x').pathname;
+  if (path.startsWith('/api/v1/')) return proxyPython(req, res);
   try {
     if (!path.startsWith('/api/')) {
       if (req.method === 'GET' || req.method === 'HEAD') return await serveStatic(req, res);

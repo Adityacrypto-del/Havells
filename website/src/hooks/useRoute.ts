@@ -4,6 +4,7 @@ export const ROUTES = [
   { path: '/', label: 'Home' },
   { path: '/ops', label: 'Agent Ops' },
   { path: '/live', label: 'Live data' },
+  { path: '/monitor', label: 'Monitoring' },
   { path: '/simulator', label: 'Simulator' },
   { path: '/database', label: 'Database' },
 ] as const;

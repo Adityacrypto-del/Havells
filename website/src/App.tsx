@@ -8,6 +8,7 @@ import Footer from './components/Footer';
 import OpsPage from './components/ops/OpsPage';
 import AuthPage from './components/AuthPage';
 import LivePage from './components/LivePage';
+import MonitorPage from './components/MonitorPage';
 import DatabasePage from './components/DatabasePage';
 import CustomerDashboard from './components/CustomerDashboard';
 import ServiceDashboard from './components/ServiceDashboard';
@@ -23,6 +24,7 @@ const PAGES: Record<RoutePath, () => ReactNode> = {
   '/ops': () => <OpsPage />,
   '/simulator': () => <Simulator />,
   '/live': () => <LivePage />,
+  '/monitor': () => <MonitorPage />,
   '/database': () => <DatabasePage />,
   '/login': () => <AuthPage mode="login" />,
   '/signup': () => <AuthPage mode="signup" />,

@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Brain, Cpu, KeyRound, Loader2, Play, RefreshCw, Trash2, User } from 'lucide-react';
 import { api, ApiError, fmtUnix } from '../../lib/api';
-import { human, RUN_STYLE, type AgentInfo, type OpsEvent, type Overview } from '../../lib/agents';
+import { human, RUN_STYLE, type AgentInfo, type MonitorEvent, type OpsEvent, type Overview } from '../../lib/agents';
 
 const SEV_COLOR: Record<string, string> = { info: '#22C55E', warning: '#F2A900', critical: '#F97316', emergency: '#E31E24' };
 const card = 'rounded-3xl border border-white/10 bg-[#17171A] p-5 sm:p-6';
@@ -33,6 +33,11 @@ export function StartPanel({ overview, onStarted }: { overview: Overview; onStar
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [hours, setHours] = useState(24);
+  const [mon, setMon] = useState<{ reachable: boolean; url: string; events: MonitorEvent[]; error?: string } | null>(null);
+  const loadMon = () => api<NonNullable<typeof mon>>('/agents/monitor/events').then(setMon).catch(() => undefined);
+  useEffect(() => {
+    void loadMon();
+  }, []);
 
   const load = () =>
     api<{ events: OpsEvent[] }>('/agents/events')
@@ -109,7 +114,54 @@ export function StartPanel({ overview, onStarted }: { overview: Overview; onStar
         )}
       </section>
 
-      <section className={`${card} h-fit`}>
+      <section className={`${card} lg:col-span-2 lg:row-start-2`}>
+        <div className="flex flex-wrap items-center gap-3">
+          <h3 className="font-display text-xl uppercase">Monitoring backend events</h3>
+          <span className="rounded-full border border-white/20 px-2 py-0.5 text-[10px] uppercase tracking-wider opacity-70">Isolation Forest + XGBoost</span>
+          <button type="button" onClick={loadMon} className="ml-auto grid h-8 w-8 place-items-center rounded-full hover:bg-white/10" aria-label="Refresh monitoring events">
+            <RefreshCw aria-hidden className="h-4 w-4" />
+          </button>
+        </div>
+        <p className="mt-1 text-sm opacity-70">
+          Events from the Python monitoring backend (raw signals → data pipeline → trained models). Investigating one copies it and its model windows into the fault database, and the ML-model agent brings the model verdict into the diagnosis.
+        </p>
+        {!mon ? (
+          <p className="mt-4 flex items-center gap-2 text-sm opacity-70">
+            <Loader2 aria-hidden className="h-4 w-4 animate-spin" /> Contacting the monitoring backend…
+          </p>
+        ) : !mon.reachable ? (
+          <p className="mt-4 rounded-xl bg-[#F2A900]/12 px-3 py-2 text-sm text-[#F2C34D]">
+            Not reachable at <code>{mon.url}</code>. Start it with <code>python -m havells_monitor.backend</code>, then drive a scenario on the Monitoring page.
+          </p>
+        ) : !mon.events.length ? (
+          <p className="mt-4 text-sm opacity-70">No events yet. Run a fault scenario (e.g. jar jam, bearing degradation) on the Monitoring page.</p>
+        ) : (
+          <ul className="mt-4 divide-y divide-white/5">
+            {mon.events.map(e => (
+              <li key={`${e.motor_id}:${e.id}`} className="flex flex-wrap items-center gap-3 py-2.5 text-sm">
+                <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: SEV_COLOR[e.severity] ?? '#F2A900' }} title={e.severity} />
+                <span className="font-semibold">{e.motor_id}</span>
+                <span className="min-w-0 flex-1 truncate">
+                  {human(e.type)}
+                  {e.message && <span className="opacity-60"> · {e.message}</span>}
+                </span>
+                <span className="text-xs opacity-50">{new Date(e.ts).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'medium' })}</span>
+                {e.importedAs && <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] uppercase tracking-wider opacity-80">event #{e.importedAs}</span>}
+                <button
+                  type="button"
+                  disabled={!!busy}
+                  onClick={() => start(`m${e.motor_id}${e.id}`, { workflow: 'fault_investigation', source: 'monitor', motorId: e.motor_id, monitorEventId: e.id })}
+                  className={`${btn} bg-[#E31E24] px-3 py-1.5 text-xs text-white hover:bg-[#c8181d]`}
+                >
+                  {busy === `m${e.motor_id}${e.id}` ? <Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin" /> : <Play aria-hidden className="h-3.5 w-3.5" />} Investigate
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className={`${card} h-fit lg:col-start-2 lg:row-start-1`}>
         <h3 className="font-display text-xl uppercase">{fleet.name}</h3>
         <p className="mt-1 text-sm opacity-70">{fleet.description}</p>
         <label className="mt-4 block text-sm">

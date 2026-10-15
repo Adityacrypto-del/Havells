@@ -100,6 +100,17 @@ export interface OpsEvent {
   run: number | null;
 }
 
+export interface MonitorEvent {
+  id: number;
+  motor_id: string;
+  run_id: string | null;
+  ts: string;
+  type: string;
+  severity: string;
+  message: string | null;
+  importedAs: number | null;
+}
+
 export interface CausalGraph {
   nodes: { id: string; label: string; kind: 'root_cause' | 'symptom' | 'outcome' | 'evidence'; status: 'observed' | 'inferred' | 'candidate' | 'ruled_out' }[];
   edges: { from: string; to: string; relation: string; active: boolean }[];
