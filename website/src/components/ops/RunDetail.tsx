@@ -94,15 +94,17 @@ function AgentOutput({ step }: { step: Step }) {
     case 'trend':
       return <Facts items={[['Pattern', human(String(o.pattern))], ['Events 24 h', String(o.events24h)], ['Reflex stops', String(o.trips)], ['Same fault before', String(o.sameFault)]]} />;
     case 'ml_models': {
-      const x = o.xgboost as { topClass: string | null; meanConfidence: number | null; votes: Record<string, number>; uncertainWindows: number; topFeatures: string[] } | undefined;
+      const x = o.xgboost as { topClass: string | null; meanConfidence: number | null; votes: Record<string, number>; votesNearEvent?: Record<string, number>; nearWindowS?: number; uncertainWindows: number; topFeatures: string[] } | undefined;
       const f = o.isolationForest as { anomalousWindows: number; maxScore: number | null; threshold: number | null } | undefined;
       if (!o.applicable) return <p className="text-sm opacity-70">No model scores: live-fleet motors do not stream the raw signals the models need.</p>;
       if (!x) return <p className="text-sm text-[#F2A900]">Monitoring backend unavailable.</p>;
-      const total = Object.values(x.votes).reduce((a, b) => a + b, 0) || 1;
+      const shown = x.votesNearEvent && Object.keys(x.votesNearEvent).length ? x.votesNearEvent : x.votes;
+      const total = Object.values(shown).reduce((a, b) => a + b, 0) || 1;
       return (
         <div className="space-y-4">
+          <p className="text-xs opacity-60">{shown === x.votes ? 'Votes over all windows' : `Votes within ±${x.nearWindowS} s of the event`}</p>
           <ul className="space-y-2">
-            {Object.entries(x.votes)
+            {Object.entries(shown)
               .sort((a, b) => b[1] - a[1])
               .map(([k, v]) => (
                 <Bar key={k} label={`XGBoost · ${human(k)} (${v} windows)`} value={v / total} color={k === x.topClass ? '#E31E24' : '#8A8A8E'} />

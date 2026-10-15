@@ -295,8 +295,8 @@ const trend = agentNode<S>('trend', s => {
 type MlOut = {
   applicable: boolean;
   available?: boolean;
-  xgboost?: { topClass: string | null; faultCode: string | null; meanConfidence: number | null; votes: Record<string, number>; uncertainWindows: number; topFeatures: string[] };
-  isolationForest?: { anomalousWindows: number; maxScore: number | null; threshold: number | null };
+  xgboost?: { topClass: string | null; faultCode: string | null; meanConfidence: number | null; votes: Record<string, number>; votesNearEvent: Record<string, number>; nearWindowS: number; uncertainWindows: number; topFeatures: string[] };
+  isolationForest?: { anomalousWindows: number; anomalousNearEvent: number; maxScore: number | null; threshold: number | null };
   windows?: number;
   testMetrics: ReturnType<typeof modelMetrics>;
 };
@@ -320,9 +320,9 @@ const mlModels = agentNode<S>('ml_models', async s => {
     const steps = [
       `1. ${ev.windows} model windows in the 20 s before and 5 s after the event; data quality ${Object.entries(ev.quality).map(([k, v]) => `${k} ×${v}`).join(', ') || 'n/a'}.`,
       x.topClass
-        ? `2. XGBoost majority class: ${x.topClass} (→ ${x.faultCode}) in ${x.votes[x.topClass]} confident windows, mean confidence ${pct(x.meanConfidence ?? 0)}; ${x.uncertainWindows} windows uncertain. Votes: ${Object.entries(x.votes).map(([k, v]) => `${k} ${v}`).join(', ')}.`
+        ? `2. XGBoost within ±${x.nearWindowS} s of the event: ${x.topClass} (→ ${x.faultCode}); votes ${Object.entries(x.votesNearEvent).map(([k, v]) => `${k} ${v}`).join(', ') || 'none confident'}; mean confidence ${pct(x.meanConfidence ?? 0)}. Whole 25 s: ${Object.entries(x.votes).map(([k, v]) => `${k} ${v}`).join(', ')}; ${x.uncertainWindows} uncertain.`
         : `2. XGBoost gave no confident class (${x.uncertainWindows} uncertain windows; the motor may have stopped before enough running windows).`,
-      `3. Isolation Forest: ${f.anomalousWindows} anomalous windows, max score ${f.maxScore ?? 'n/a'} vs threshold ${f.threshold ?? 'n/a'}.`,
+      `3. Isolation Forest: ${f.anomalousNearEvent} anomalous windows near the event (${f.anomalousWindows} in all), max score ${f.maxScore ?? 'n/a'} vs threshold ${f.threshold ?? 'n/a'} (higher = more abnormal).`,
       x.topFeatures.length ? `4. Most cited features (TreeSHAP): ${x.topFeatures.join(', ')}.` : '4. No feature attributions recorded.',
       `5. ${metricLine}${classF1 != null ? ` Test F1 for ${x.topClass}: ${Number(classF1).toFixed(2)}${Number(classF1) < 0.7 ? ' (weak class: treat with caution)' : ''}.` : ''}`,
     ];

@@ -68,7 +68,7 @@ interface PyPrediction {
     fault_classification?: {
       uncertain?: boolean;
       top_class?: string;
-      class_probabilities?: Record<string, number>;
+      probabilities?: Record<string, number>;
       top_features?: { feature: string; value?: number; shap?: number; contribution?: number }[];
       reason?: string;
     };
@@ -250,12 +250,22 @@ export function modelMetrics() {
   };
 }
 
+const NEAR_S = 5; // 🔧 seconds either side of the event that decide the model verdict
+
 export async function mlEvidence(motorId: string, ts: number) {
   const preds = await windowsAround(motorId, ts);
   const scored = preds.filter(p => p.classifier_status === 'ok' || p.predicted_class);
-  const votes: Record<string, number> = {};
-  for (const p of scored) if (p.predicted_class && !p.result.fault_classification?.uncertain) votes[p.predicted_class] = (votes[p.predicted_class] ?? 0) + 1;
-  const top = Object.entries(votes).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  const tally = (ps: PyPrediction[]) => {
+    const v: Record<string, number> = {};
+    for (const p of ps) if (p.predicted_class && !p.result.fault_classification?.uncertain) v[p.predicted_class] = (v[p.predicted_class] ?? 0) + 1;
+    return v;
+  };
+  // the verdict comes from the seconds around the event; the earlier windows are context (healthy running before a jam)
+  const near = scored.filter(p => Math.abs(unix(p.ts!) - ts) <= NEAR_S);
+  const votesNear = tally(near);
+  const votes = tally(scored);
+  const pickTop = (v: Record<string, number>) => Object.entries(v).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  const top = pickTop(votesNear) ?? pickTop(votes);
   const confs = scored.filter(p => p.predicted_class === top && p.confidence !== null).map(p => p.confidence!);
   const anomalies = preds.filter(p => p.is_anomaly).length;
   const scores = preds.map(p => p.anomaly_score).filter((s): s is number => s !== null);
@@ -264,22 +274,26 @@ export async function mlEvidence(motorId: string, ts: number) {
   const quality: Record<string, number> = {};
   for (const p of preds) quality[p.data_quality ?? 'unknown'] = (quality[p.data_quality ?? 'unknown'] ?? 0) + 1;
   const last = preds.at(-1);
+  const withThreshold = [...preds].reverse().find(p => p.result.anomaly_detection?.threshold != null);
   return {
     windows: preds.length,
     quality,
     xgboost: {
+      votesNearEvent: votesNear,
+      nearWindowS: NEAR_S,
       votes,
       topClass: top,
       faultCode: top ? CLASS_TO_FAULT[top] ?? null : null,
       meanConfidence: confs.length ? Number((confs.reduce((a, b) => a + b, 0) / confs.length).toFixed(3)) : null,
       uncertainWindows: scored.filter(p => p.result.fault_classification?.uncertain).length,
-      lastProbabilities: last?.result.fault_classification?.class_probabilities ?? null,
+      lastProbabilities: [...scored].reverse().find(p => p.result.fault_classification?.probabilities)?.result.fault_classification?.probabilities ?? null,
       topFeatures: Object.entries(feat).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k]) => k),
     },
     isolationForest: {
       anomalousWindows: anomalies,
       maxScore: scores.length ? Number(Math.max(...scores).toFixed(4)) : null,
-      threshold: last?.result.anomaly_detection?.threshold ?? null,
+      threshold: withThreshold?.result.anomaly_detection?.threshold ?? null,
+      anomalousNearEvent: preds.filter(p => p.is_anomaly && Math.abs(unix(p.ts!) - ts) <= NEAR_S).length,
     },
     modelVersions: last?.model_versions ?? null,
     testMetrics: modelMetrics(),
