@@ -180,10 +180,16 @@ def _compact(res: dict[str, Any]) -> dict[str, Any]:
     t = res.get("tsfm_challenger") or {}
     return {"motor_id": res.get("motor_id"), "run_id": res.get("run_id"), "window_id": res.get("window_id"),
             "timestamp": res.get("timestamp"), "data_quality": res.get("data_quality"),
+            "data_quality_label": res.get("data_quality_label"),
+            "data_quality_flags": [{"code": f.get("code"), "channel": f.get("channel"), "explanation": f.get("explanation")}
+                                   for f in (res.get("data_quality_flags") or [])[:4]],
+            "operating_phase": res.get("operating_phase"), "operating_mode": res.get("operating_mode"),
             "anomaly": {"status": a.get("status"), "is_anomaly": a.get("is_anomaly"), "score": a.get("anomaly_score"),
-                        "threshold": a.get("threshold")},
+                        "threshold": a.get("threshold"), "reason": a.get("reason")},
             "classification": {"status": c.get("status"), "predicted_class": c.get("predicted_class"),
                                "top_class": c.get("top_class"), "confidence": c.get("confidence"),
-                               "uncertain": c.get("uncertain")},
+                               "uncertain": c.get("uncertain"), "reason": c.get("reason"),
+                               "uncertainty_reasons": c.get("uncertainty_reasons"),
+                               "top_features": [f.get("feature") for f in (c.get("top_features") or [])[:3]]},
             "tsfm": {"status": t.get("status"), "predicted_class": t.get("predicted_class"), "confidence": t.get("confidence")} if t else None,
             "model_versions": res.get("model_versions")}

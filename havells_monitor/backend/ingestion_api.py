@@ -10,6 +10,7 @@ import logging
 import math
 import queue
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal, Optional
 
@@ -18,7 +19,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ..config import load_configs, load_yaml, resolve_path
-from ..schema import SCHEMA_VERSION, SENSOR_FAULT_TYPES, SYNTHETIC_DISCLAIMER, UNITS
+from ..schema import SCHEMA_VERSION, SENSOR_FAULT_TYPES, SYNTHETIC_DISCLAIMER, UNITS, utc_iso
 from ..synthetic_data.fault_injection import MOTOR_FAULT_TYPES
 from ..synthetic_data.realtime_simulator import RealtimeSimulator
 from ..synthetic_data.scenario_scheduler import scenario_catalog
@@ -204,6 +205,42 @@ def create_app(*, simulator_config: str = "config/simulator.yaml", db_path: str 
             "ground_truth_note": "simulator truth for evaluation only - never a model input",
             "models": {k: {"loaded": v.get("loaded"), "version": v.get("version")} for k, v in pipeline.inference.status.items()
                        if isinstance(v, dict)},
+        }
+        return jsonsafe(out)
+
+    @app.get("/api/v1/monitor/{motor_id}")
+    def monitor(motor_id: str, since_reading: Optional[str] = None, since_window: Optional[str] = None,
+                since_prediction: Optional[str] = None, since_event: int = Query(0, ge=0)):
+        """Incremental feed for the live monitoring dashboard (poll with the cursors from the previous reply).
+
+        Everything comes from the running pipeline: streamed readings (10 Hz), 0.5 s edge-feature windows,
+        1 s model results (Isolation Forest + XGBoost [+ TSFM]), stored events and alerts, and the latest raw
+        waveform tail. Ground truth is NOT included (evaluation-only data stays out of the operator view)."""
+        if motor_id not in configs.motors:
+            raise HTTPException(404, f"unknown motor {motor_id}")
+        sim = holder["sims"].get(motor_id)
+        live_part = service.live.since(motor_id, since_reading, since_window) or {
+            "run_id": None, "latest": None, "features": None, "quality": None, "readings": [], "windows": [],
+            "alerts": [], "last_window_end": None}
+        preds = [p for p in list(pipeline.history.get(motor_id, [])) if not since_prediction or (p.get("timestamp") or "") > since_prediction]
+        events = [e for e in storage.events(motor_id, 200) if e["id"] > since_event][::-1]     # chronological
+        status = sim.get_status() if sim else {"state": "not_started"}
+        out = {
+            "motor_id": motor_id, "synthetic": True, "server_time": utc_iso(datetime.now(timezone.utc)),
+            "configured_motors": motor_list,
+            "simulator": {k: status.get(k) for k in ("state", "paused", "session_id", "run_id", "sim_time_s", "phase", "tripped",
+                                                      "trip_rule", "scenario", "scenario_id", "time_scale", "pending_reset_s")},
+            "readings": live_part["readings"], "windows": live_part["windows"], "predictions": preds[-480:],
+            "events": events[-100:], "alerts": live_part["alerts"],
+            "latest_reading": live_part["latest"], "edge_quality": (live_part["quality"] or {}).get("label"),
+            "waveform": {"rate_hz": configs.sensors.fast_rate_hz, **(sim.latest_tail if sim else {})},
+            "models": {k: {"loaded": v.get("loaded"), "version": v.get("version"), "error": v.get("error")}
+                       for k, v in pipeline.inference.status.items() if isinstance(v, dict)},
+            "units": UNITS,
+            "cursors": {"since_reading": (live_part["readings"][-1]["timestamp"] if live_part["readings"] else since_reading),
+                        "since_window": (live_part["windows"][-1]["t"] if live_part["windows"] else since_window),
+                        "since_prediction": (preds[-1]["timestamp"] if preds else since_prediction),
+                        "since_event": (events[-1]["id"] if events else since_event)},
         }
         return jsonsafe(out)
 

@@ -19,6 +19,7 @@ import Footer from './components/Footer';
 import { Section, SectionHeader } from './components/ui';
 import AuthPage from './components/AuthPage';
 import LivePage from './components/LivePage';
+import MonitorPage from './components/MonitorPage';
 import DatabasePage from './components/DatabasePage';
 import CustomerDashboard from './components/CustomerDashboard';
 import ServiceDashboard from './components/ServiceDashboard';
@@ -40,6 +41,7 @@ const PAGES: Record<RoutePath, () => ReactNode> = {
   '/sensors': () => <SensorGrid />,
   '/simulator': () => <Simulator />,
   '/live': () => <LivePage />,
+  '/monitor': () => <MonitorPage />,
   '/database': () => <DatabasePage />,
   '/safety': () => (
     <>

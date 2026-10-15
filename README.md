@@ -7,6 +7,55 @@
 > **Implementation guides:** the synthetic generator, continuous simulator, data pipeline and the Isolation Forest /
 > XGBoost / TSFM models are documented in [docs/MONITORING_ML_PIPELINE.md](docs/MONITORING_ML_PIPELINE.md)
 > (`havells_monitor/` package). The website is described in `website/README.md`. All data there is synthetic.
+> Implementation status: [docs/IMPLEMENTATION_AUDIT.md](docs/IMPLEMENTATION_AUDIT.md) · changes:
+> [docs/CHANGELOG_IMPLEMENTATION.md](docs/CHANGELOG_IMPLEMENTATION.md).
+
+### Run the live monitoring dashboard
+
+One-time setup (Windows paths shown):
+
+```bash
+python -m venv .venv
+.venv\Scripts\python -m pip install -e .[test]                   # backend, pipeline, Isolation Forest / XGBoost
+.venv\Scripts\python -m pip install torch --index-url https://download.pytorch.org/whl/cpu   # optional: TSFM challenger
+cd website && npm install && cd ..
+```
+
+The trained models must exist in `artifacts/models/`. If they don't, train them once:
+`.venv\Scripts\python -m havells_monitor.ml.train`. See [docs/MONITORING_ML_PIPELINE.md](docs/MONITORING_ML_PIPELINE.md).
+
+Start three processes:
+
+```bash
+.venv\Scripts\python -m havells_monitor.backend        # :8020  simulator (MOTOR_001, MOTOR_002) + ingestion + quality + features + models
+cd website && npm run server                          # :8787  website API (+ /api/v1 pass-through to :8020)
+cd website && npm run dev                             # :5173  website
+```
+
+Open **http://localhost:5173/#/monitor**. The dashboard shows:
+
+* connection and simulator status;
+* live charts: speed, current, temperature, voltage, vibration per axis, anomaly score, raw waveforms;
+* KPI cards and the Isolation Forest / XGBoost results;
+* alerts, data-quality warnings and the event log.
+
+Controls: **Start / Pause / Resume / Stop / Reset** (reset applies only after a simulated protective stop) and a
+**scenario** selector (healthy, variable load, overload, imbalance, overheating, jar jam, bearing degradation, sensor
+fault, combined). The same actions are available over HTTP:
+
+```bash
+curl -X POST "http://localhost:8020/api/v1/simulator/scenario?motor_id=MOTOR_001" -H "Content-Type: application/json" -d "{\"scenario\":\"jar_jam\"}"
+curl -X POST "http://localhost:8020/api/v1/simulator/reset?motor_id=MOTOR_001"
+curl "http://localhost:8020/api/v1/monitor/MOTOR_001"            # the dashboard's feed
+```
+
+The simulator can also run as a separate device process over HTTP:
+`python -m havells_monitor.backend --no-simulator`, then `python -m havells_monitor.synthetic_data.realtime_simulator`.
+
+**Tests:**
+* `.venv\Scripts\python -m pytest tests`
+* `.venv\Scripts\python -m pytest database/test_database.py`
+* `cd website && npm test`
 
 ---
 

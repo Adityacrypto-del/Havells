@@ -83,6 +83,21 @@ class LiveState:
             m["last_window_end"] = b["window_end"]
             m["batches"] += 1
 
+    def since(self, motor_id: str, reading_ts: Optional[str], window_ts: Optional[str],
+              max_readings: int = 1200, max_windows: int = 480) -> Optional[dict[str, Any]]:
+        """Incremental view for the live dashboard: only items newer than the client's cursors.
+
+        Timestamps are fixed-width UTC strings (see _jsonable), so string order equals time order."""
+        with self.lock:
+            m = self.motors.get(motor_id)
+            if m is None:
+                return None
+            readings = [r for r in m["readings"] if reading_ts is None or r["timestamp"] > reading_ts][-max_readings:]
+            windows = [w for w in m["windows"] if window_ts is None or w["t"] > window_ts][-max_windows:]
+            return {"run_id": m["run_id"], "latest": m["latest"], "features": m.get("features"),
+                    "quality": m["quality"], "readings": readings, "windows": windows,
+                    "alerts": list(m["alerts"])[:20], "last_window_end": m["last_window_end"]}
+
     def view(self, motor_id: str, n_readings: int = 1200, n_windows: int = 240) -> Optional[dict[str, Any]]:
         with self.lock:
             m = self.motors.get(motor_id)
