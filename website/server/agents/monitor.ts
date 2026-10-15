@@ -1,0 +1,271 @@
+/**
+ * Bridge to the Python monitoring backend (havells_monitor, :8020): its two simulated motors stream raw
+ * signals through the data pipeline into the trained Isolation Forest + XGBoost models.
+ *
+ *   - monitorEvents / importMonitorEvent: a backend event (protective stop, alert, data-quality fault) is
+ *     copied into the shared fault database (data/mixer/live.db) so Agent Ops can investigate it like a
+ *     live-fleet event.
+ *   - mlEvidence: what the models said in the seconds around an event, plus their test metrics from
+ *     reports/ml/training_report.json, for the ML-model agent.
+ */
+import { existsSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { audit, liveDb } from '../liveDb.ts';
+
+export const PY_API = process.env.PY_API_URL ?? 'http://127.0.0.1:8020';
+const REPO = resolve(fileURLToPath(new URL('../../../', import.meta.url)));
+const TRAINING_REPORT = join(REPO, 'reports', 'ml', 'training_report.json');
+
+/** XGBoost motor-condition classes → fault_types codes in the fault database. */
+export const CLASS_TO_FAULT: Record<string, string> = {
+  normal: 'healthy',
+  overload: 'overload',
+  imbalance: 'imbalance',
+  overheating: 'blocked_ventilation',
+  jar_jam: 'jar_jam',
+  bearing_degradation: 'bearing_wear',
+};
+
+export class MonitorUnavailable extends Error {}
+
+async function py<T>(path: string, timeoutMs = 4000): Promise<T> {
+  let r: Response;
+  try {
+    r = await fetch(`${PY_API}${path}`, { signal: AbortSignal.timeout(timeoutMs) });
+  } catch {
+    throw new MonitorUnavailable(`Monitoring backend not reachable at ${PY_API}. Start it: python -m havells_monitor.backend`);
+  }
+  if (!r.ok) throw new Error(`Monitoring backend ${path} returned ${r.status}`);
+  return (await r.json()) as T;
+}
+
+interface PyEvent {
+  id: number;
+  motor_id: string;
+  run_id: string | null;
+  ts: string;
+  type: string;
+  severity: string;
+  message: string | null;
+  data: Record<string, unknown>;
+  simulated: boolean;
+}
+
+interface PyPrediction {
+  window_id: string;
+  ts: string | null;
+  data_quality: string | null;
+  anomaly_status: string | null;
+  is_anomaly: boolean | null;
+  anomaly_score: number | null;
+  classifier_status: string | null;
+  predicted_class: string | null;
+  confidence: number | null;
+  model_versions: Record<string, unknown>;
+  result: {
+    anomaly_detection?: { threshold?: number; reason?: string };
+    fault_classification?: {
+      uncertain?: boolean;
+      top_class?: string;
+      class_probabilities?: Record<string, number>;
+      top_features?: { feature: string; value?: number; shap?: number; contribution?: number }[];
+      reason?: string;
+    };
+    data_quality_flags?: { code: string; channel?: string }[];
+    operating_phase?: string;
+    operating_mode?: string;
+  };
+}
+
+const unix = (iso: string) => Date.parse(iso) / 1000;
+
+export async function monitorStatus() {
+  const [health, motors] = await Promise.all([py<Record<string, unknown>>('/api/v1/health'), py<unknown>('/api/v1/motors')]);
+  return { url: PY_API, health, motors };
+}
+
+/** Recent backend events on every configured motor, newest first, with the live.db event they were imported as. */
+export async function monitorEvents(limit = 40) {
+  const motors = (await py<{ motors?: { motor_id: string }[] } | { motor_id: string }[] | string[]>('/api/v1/motors')) as unknown;
+  const ids = (Array.isArray(motors) ? motors : ((motors as { motors?: unknown[] }).motors ?? [])).map(m => (typeof m === 'string' ? m : (m as { motor_id: string }).motor_id));
+  const lists = await Promise.all(ids.map(id => py<PyEvent[]>(`/api/v1/motors/${encodeURIComponent(id)}/events?limit=${limit}`)));
+  const imported = importedMap();
+  return lists
+    .flat()
+    .filter(e => INVESTIGABLE(e))
+    .sort((a, b) => unix(b.ts) - unix(a.ts))
+    .slice(0, limit)
+    .map(e => ({ ...e, importedAs: imported.get(`${e.motor_id}:${e.id}`) ?? null }));
+}
+
+/** Events worth an investigation: anything that is not routine info. */
+const INVESTIGABLE = (e: PyEvent) => e.severity !== 'info' || /trip|stop|fault|anomal/i.test(e.type);
+
+function importedMap() {
+  const rows = liveDb()
+    .prepare("SELECT event_id, json_extract(details, '$.source_ref') AS ref FROM events WHERE json_extract(details, '$.source') = 'monitor'")
+    .all() as { event_id: number; ref: string }[];
+  return new Map(rows.map(r => [r.ref, r.event_id]));
+}
+
+function mapKind(e: PyEvent): { loop: 1 | 2; kind: 'reflex_stop' | 'reflex_warning' | 'anomaly' | 'diagnosis' | 'sensor_fault'; severity: 'info' | 'warning' | 'critical' | 'emergency'; stopped: boolean } {
+  const t = e.type.toLowerCase();
+  const sev = (['info', 'warning', 'critical', 'emergency'].includes(e.severity) ? e.severity : e.severity === 'error' ? 'critical' : 'warning') as 'warning';
+  if (/trip|protective_stop|stop/.test(t)) return { loop: 1, kind: 'reflex_stop', severity: 'emergency', stopped: true };
+  if (/sensor|quality|disconnect|stuck/.test(t)) return { loop: 1, kind: 'sensor_fault', severity: sev, stopped: false };
+  if (/anomal/.test(t)) return { loop: 2, kind: 'anomaly', severity: sev, stopped: false };
+  if (/warn|alert/.test(t)) return { loop: 1, kind: 'reflex_warning', severity: sev, stopped: false };
+  return { loop: 2, kind: 'diagnosis', severity: sev, stopped: false };
+}
+
+const RULE_FROM_DATA: Record<string, string> = {
+  stall: 'Stall / jam',
+  jam: 'Stall / jam',
+  overtemp: 'Winding over-temperature',
+  over_temperature: 'Winding over-temperature',
+  overheat: 'Winding over-temperature',
+  vibration: 'Severe vibration',
+  overload: 'Sustained overload',
+  sensor: 'Sensor critical failure',
+};
+function ruleOf(e: PyEvent) {
+  const raw = String(e.data.rule ?? e.data.trip_rule ?? e.data.reason ?? e.type).toLowerCase();
+  const hit = Object.keys(RULE_FROM_DATA).find(k => raw.includes(k));
+  return hit ? RULE_FROM_DATA[hit] : String(e.data.rule ?? e.data.trip_rule ?? e.type);
+}
+
+/** Copy one backend event (and the model windows around it) into live.db; returns the live.db event id. */
+export async function importMonitorEvent(motorId: string, pyEventId: number): Promise<number> {
+  const ref = `${motorId}:${pyEventId}`;
+  const existing = importedMap().get(ref);
+  if (existing) return existing;
+  const events = await py<PyEvent[]>(`/api/v1/motors/${encodeURIComponent(motorId)}/events?limit=1000`);
+  const e = events.find(x => x.id === pyEventId);
+  if (!e) throw new Error(`Event ${pyEventId} not found on ${motorId}`);
+  const ts = unix(e.ts);
+  const preds = await windowsAround(motorId, ts);
+  const k = mapKind(e);
+  const d = liveDb();
+  d.exec('BEGIN');
+  try {
+    d.prepare(
+      `INSERT OR IGNORE INTO devices (device_id, model, serial, role, rated_power_w, synthetic, notes, created_ts)
+       VALUES (?, 'Simulated BLDC mixer-grinder (monitoring backend)', ?, 'field', 800, 1, 'havells_monitor realtime simulator: raw signals → pipeline → Isolation Forest + XGBoost', ?)`,
+    ).run(motorId, motorId, Date.now() / 1000);
+    const last = preds.at(-1);
+    const eventId = Number(
+      d
+        .prepare('INSERT INTO events (device_id, ts, loop, kind, severity, rule, window_id, motor_stopped, details) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)')
+        .run(
+          motorId,
+          ts,
+          k.loop,
+          k.kind,
+          k.severity,
+          k.kind === 'reflex_stop' || k.kind === 'reflex_warning' ? ruleOf(e) : k.kind === 'sensor_fault' ? String(e.data.code ?? e.type) : null,
+          k.stopped ? 1 : 0,
+          JSON.stringify({
+            source: 'monitor',
+            source_ref: ref,
+            message: e.message,
+            data: e.data,
+            run_id: e.run_id,
+            quality: last?.data_quality === 'invalid' ? 'sensor_disconnect' : 'valid',
+            model_class: last?.predicted_class ?? null,
+            model_confidence: last?.confidence ?? null,
+          }),
+        ).lastInsertRowid,
+    );
+    // the pipeline windows around the event become this event's stored windows (fault-only storage)
+    const insW = d.prepare(
+      `INSERT INTO feature_windows (device_id, event_id, ts, window_ms, operating_mode, operating_phase, speed_setting, rpm_commanded, runtime_s, quality_label)
+       VALUES (?, ?, ?, 1000, ?, ?, NULL, NULL, NULL, ?)`,
+    );
+    const insV = d.prepare('INSERT OR IGNORE INTO feature_values VALUES (?, ?, ?)');
+    for (const p of preds) {
+      if (!p.ts) continue;
+      const w = Number(
+        insW.run(motorId, eventId, unix(p.ts), p.result.operating_mode ?? null, p.result.operating_phase ?? null, p.data_quality === 'invalid' ? 'sensor_disconnect' : p.data_quality === 'degraded' ? 'noise_burst' : 'valid').lastInsertRowid,
+      );
+      if (p.anomaly_score !== null) insV.run(w, 'ml_anomaly_score', p.anomaly_score);
+      if (p.confidence !== null) insV.run(w, 'ml_confidence', p.confidence);
+    }
+    audit('monitor_bridge', 'event.import', `event:${eventId}`, { source_ref: ref, windows: preds.length });
+    d.exec('COMMIT');
+    return eventId;
+  } catch (x) {
+    d.exec('ROLLBACK');
+    throw x;
+  }
+}
+
+async function windowsAround(motorId: string, ts: number, beforeS = 20, afterS = 5) {
+  const hist = await py<PyPrediction[]>(`/api/v1/motors/${encodeURIComponent(motorId)}/history?limit=2000`, 8000);
+  return hist.filter(p => p.ts && unix(p.ts) >= ts - beforeS && unix(p.ts) <= ts + afterS).sort((a, b) => unix(a.ts!) - unix(b.ts!));
+}
+
+// ---------------------------------------------------------------------------
+// evidence for the ML-model agent
+// ---------------------------------------------------------------------------
+
+let reportCache: { mtime: number; data: Record<string, unknown> } | null = null;
+function trainingReport(): Record<string, unknown> | null {
+  if (!existsSync(TRAINING_REPORT)) return null;
+  try {
+    if (!reportCache) reportCache = { mtime: 0, data: JSON.parse(readFileSync(TRAINING_REPORT, 'utf8')) };
+    return reportCache.data;
+  } catch {
+    return null;
+  }
+}
+
+/** Test-split metrics of the deployed models (synthetic_v2, unseen motors). */
+export function modelMetrics() {
+  const r = trainingReport() as Record<string, any> | null;
+  if (!r) return null;
+  const x = r.xgboost?.test ?? r.xgboost?.metrics?.test ?? r.classifier?.test ?? null;
+  const f = r.isolation_forest?.test ?? r.isolation_forest?.metrics?.test ?? null;
+  const perClass = x?.per_class ?? x?.report ?? null;
+  return {
+    dataset: r.dataset ?? r.dataset_version ?? null,
+    xgboost: x ? { macroF1: x.macro_f1 ?? null, balancedAccuracy: x.balanced_accuracy ?? null, perClassF1: perClass ? Object.fromEntries(Object.entries(perClass).filter(([, v]) => typeof v === 'object' && v && 'f1' in (v as object)).map(([k, v]) => [k, (v as { f1: number }).f1])) : null } : null,
+    isolationForest: f ? { fpr: f.fpr ?? f.false_positive_rate ?? null, recall: f.recall ?? null, rocAuc: f.roc_auc ?? null } : null,
+  };
+}
+
+export async function mlEvidence(motorId: string, ts: number) {
+  const preds = await windowsAround(motorId, ts);
+  const scored = preds.filter(p => p.classifier_status === 'ok' || p.predicted_class);
+  const votes: Record<string, number> = {};
+  for (const p of scored) if (p.predicted_class && !p.result.fault_classification?.uncertain) votes[p.predicted_class] = (votes[p.predicted_class] ?? 0) + 1;
+  const top = Object.entries(votes).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  const confs = scored.filter(p => p.predicted_class === top && p.confidence !== null).map(p => p.confidence!);
+  const anomalies = preds.filter(p => p.is_anomaly).length;
+  const scores = preds.map(p => p.anomaly_score).filter((s): s is number => s !== null);
+  const feat: Record<string, number> = {};
+  for (const p of scored.slice(-10)) for (const f of p.result.fault_classification?.top_features ?? []) feat[f.feature] = (feat[f.feature] ?? 0) + 1;
+  const quality: Record<string, number> = {};
+  for (const p of preds) quality[p.data_quality ?? 'unknown'] = (quality[p.data_quality ?? 'unknown'] ?? 0) + 1;
+  const last = preds.at(-1);
+  return {
+    windows: preds.length,
+    quality,
+    xgboost: {
+      votes,
+      topClass: top,
+      faultCode: top ? CLASS_TO_FAULT[top] ?? null : null,
+      meanConfidence: confs.length ? Number((confs.reduce((a, b) => a + b, 0) / confs.length).toFixed(3)) : null,
+      uncertainWindows: scored.filter(p => p.result.fault_classification?.uncertain).length,
+      lastProbabilities: last?.result.fault_classification?.class_probabilities ?? null,
+      topFeatures: Object.entries(feat).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k]) => k),
+    },
+    isolationForest: {
+      anomalousWindows: anomalies,
+      maxScore: scores.length ? Number(Math.max(...scores).toFixed(4)) : null,
+      threshold: last?.result.anomaly_detection?.threshold ?? null,
+    },
+    modelVersions: last?.model_versions ?? null,
+    testMetrics: modelMetrics(),
+  };
+}
