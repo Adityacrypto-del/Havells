@@ -1,6 +1,7 @@
 // All site content. Source: project README. Do not add numbers that are not here.
 
 export const PROJECT = {
+  brand: 'Kyro',
   title: 'Agentic Predictive-Safety System',
   device: 'Havells BLDC Mixer Grinder',
   summary: 'Sense → Sensor health check → Edge features → Reflex rules (instant stop) ‖ Anomaly detection → Fault classification → Root-cause graph → Customer popup + Havells ticket → Recommendation → HITL → Feedback to model',

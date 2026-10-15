@@ -27,7 +27,7 @@ export default function Footer({ showHeadline = false }: { showHeadline?: boolea
         </nav>
         <div className="mt-10 flex flex-col gap-3 border-t border-white/30 pt-6 text-xs sm:flex-row sm:items-center sm:justify-between">
           <p>
-            {PROJECT.title} · academic project concept for a {PROJECT.device.replace('Havells ', '')}.
+            {PROJECT.brand} · {PROJECT.title} · academic project concept for a {PROJECT.device.replace('Havells ', '')}.
           </p>
           <p className="opacity-90">{CONCEPT_FOOTNOTE} Not affiliated with or endorsed by Havells.</p>
         </div>

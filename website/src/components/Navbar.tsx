@@ -12,12 +12,12 @@ export default function Navbar({ route }: { route: RoutePath }) {
   return (
     <header className="sticky top-0 border-b border-white/10 bg-[#0E0E10]/85 text-[#F6F4EF] backdrop-blur-md" style={{ zIndex: 80 }}>
       <nav aria-label="Main" className="mx-auto flex h-14 max-w-6xl items-center gap-4 px-4 sm:px-8">
-        <a href={href('/')} className="flex shrink-0 items-center gap-2" aria-label="Predictive Safety, home">
+        <a href={href('/')} className="flex shrink-0 items-center gap-2" aria-label="Kyro, home">
           <span aria-hidden className="grid h-7 w-7 place-items-center rounded-md bg-[#E31E24] font-display text-sm leading-none text-white">
-            P
+            K
           </span>
           <span className="font-display text-lg uppercase leading-none tracking-tight">
-            Predictive<span className="text-[#E31E24]">·</span>Safety
+            Kyro<span className="text-[#E31E24]">.</span>
           </span>
         </a>
 

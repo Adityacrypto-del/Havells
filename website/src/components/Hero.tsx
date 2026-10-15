@@ -102,7 +102,7 @@ export default function Hero() {
       }}
     >
       <h1 className="sr-only">
-        {PROJECT.title} for a {PROJECT.device}
+        {PROJECT.brand}: {PROJECT.title} for a {PROJECT.device}
       </h1>
 
       {/* ghost words */}
@@ -146,7 +146,7 @@ export default function Hero() {
           {String(activeIndex + 1).padStart(2, '0')} / {String(N).padStart(2, '0')}
         </span>
         <span aria-hidden className="hidden h-px w-8 bg-current opacity-60 sm:block" />
-        <span className="hidden sm:inline">Predictive safety for BLDC mixers</span>
+        <span className="hidden sm:inline">Kyro · predictive safety for mixer grinders</span>
       </p>
 
       {/* bottom-left: title, copy, page link */}
