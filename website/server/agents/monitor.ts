@@ -209,11 +209,11 @@ async function windowsAround(motorId: string, ts: number, beforeS = 20, afterS =
 // evidence for the ML-model agent
 // ---------------------------------------------------------------------------
 
-let reportCache: { mtime: number; data: Record<string, unknown> } | null = null;
+let reportCache: { data: Record<string, unknown> } | null = null;
 function trainingReport(): Record<string, unknown> | null {
   if (!existsSync(TRAINING_REPORT)) return null;
   try {
-    if (!reportCache) reportCache = { mtime: 0, data: JSON.parse(readFileSync(TRAINING_REPORT, 'utf8')) };
+    if (!reportCache) reportCache = { data: JSON.parse(readFileSync(TRAINING_REPORT, 'utf8')) };
     return reportCache.data;
   } catch {
     return null;
@@ -222,15 +222,27 @@ function trainingReport(): Record<string, unknown> | null {
 
 /** Test-split metrics of the deployed models (synthetic_v2, unseen motors). */
 export function modelMetrics() {
-  const r = trainingReport() as Record<string, any> | null;
+  type Report = {
+    dataset_id?: string;
+    xgboost?: { version?: string; test?: { macro_f1?: number; balanced_accuracy?: number; per_class?: Record<string, { f1: number }> } };
+    isolation_forest?: { version?: string; test_overall?: { false_positive_rate_healthy?: number; recall_abnormal?: number; roc_auc?: number } };
+  };
+  const r = trainingReport() as Report | null;
   if (!r) return null;
-  const x = r.xgboost?.test ?? r.xgboost?.metrics?.test ?? r.classifier?.test ?? null;
-  const f = r.isolation_forest?.test ?? r.isolation_forest?.metrics?.test ?? null;
-  const perClass = x?.per_class ?? x?.report ?? null;
+  const x = r.xgboost?.test;
+  const f = r.isolation_forest?.test_overall;
+  const r3 = (v: number | undefined) => (v === undefined ? null : Number(v.toFixed(3)));
   return {
-    dataset: r.dataset ?? r.dataset_version ?? null,
-    xgboost: x ? { macroF1: x.macro_f1 ?? null, balancedAccuracy: x.balanced_accuracy ?? null, perClassF1: perClass ? Object.fromEntries(Object.entries(perClass).filter(([, v]) => typeof v === 'object' && v && 'f1' in (v as object)).map(([k, v]) => [k, (v as { f1: number }).f1])) : null } : null,
-    isolationForest: f ? { fpr: f.fpr ?? f.false_positive_rate ?? null, recall: f.recall ?? null, rocAuc: f.roc_auc ?? null } : null,
+    dataset: r.dataset_id ?? null,
+    xgboost: x
+      ? {
+          version: r.xgboost?.version ?? null,
+          macroF1: r3(x.macro_f1),
+          balancedAccuracy: r3(x.balanced_accuracy),
+          perClassF1: x.per_class ? Object.fromEntries(Object.entries(x.per_class).map(([k, v]) => [k, r3(v.f1)])) : null,
+        }
+      : null,
+    isolationForest: f ? { version: r.isolation_forest?.version ?? null, fpr: r3(f.false_positive_rate_healthy), recall: r3(f.recall_abnormal), rocAuc: r3(f.roc_auc) } : null,
   };
 }
 
