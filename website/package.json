@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:all": "node scripts/dev-all.mjs",
     "server": "node --env-file-if-exists=server/.env --watch server/index.ts",
     "seed": "node --env-file-if-exists=server/.env server/seed.ts",
     "test": "node --test server/policy.test.ts src/lib/monitor.test.ts",

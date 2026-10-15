@@ -78,7 +78,20 @@ Without a key every Gemini agent uses its rule-based answer, so everything still
 
 ---
 
-## 2. Run everything (three terminals)
+## 2. Run everything
+
+**One command (recommended):** starts the Python monitoring backend, the API server and the website together, with
+prefixed logs. `Ctrl+C` stops all three.
+
+```bash
+cd website
+npm run dev:all
+```
+
+If you see `[vite] http proxy error: /api/... ECONNREFUSED`, the website is running without the API server: use
+`npm run dev:all`, or start the API in its own terminal (`npm run server`).
+
+**Or three terminals:**
 
 **Terminal 1: Python monitoring backend** (2 simulated motors → data pipeline → Isolation Forest + XGBoost)
 
@@ -536,6 +549,7 @@ run `git pull --rebase origin main`, then push again. Never `git push --force` t
 
 | Problem | Fix |
 |---|---|
+| `[vite] http proxy error: /api/me … ECONNREFUSED` | The API server is not running: `cd website && npm run dev:all` (or `npm run server` in a second terminal) |
 | `EADDRINUSE` / port busy | `pkill -f "server/index.ts"; pkill -f vite`, or `lsof -i :8787` / `lsof -i :5173` |
 | "Cannot reach the server" on the website | Terminal 1 is not running: `cd website && npm run server` |
 | `no such table` in sqlite3 | Wrong file or path; run from the repo root and quote paths with spaces |
