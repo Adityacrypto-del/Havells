@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import Hero from './components/Hero';
+import MixerReveal from './components/hero/MixerReveal';
 import Navbar from './components/Navbar';
 import Overview from './components/Overview';
 import NextPage from './components/NextPage';
@@ -18,7 +18,7 @@ import { ROUTES, useRoute, type RoutePath } from './hooks/useRoute';
 const PAGES: Record<RoutePath, () => ReactNode> = {
   '/': () => (
     <>
-      <Hero />
+      <MixerReveal />
       <Overview />
     </>
   ),

@@ -1,7 +1,9 @@
 # Project website: Agentic Predictive-Safety System
 
-Multi-page site with a left/right hero carousel for the Havells BLDC mixer-grinder safety concept.
-React + TypeScript + Vite + Tailwind CSS 3 + `lucide-react`. No other animation or chart libraries.
+Multi-page site for the Havells BLDC mixer-grinder safety concept. The landing page opens with a scroll-driven 3D teardown
+(`src/components/hero/MixerReveal.tsx`): the mixer opens up as you scroll and the BLDC motor comes apart in an exploded
+view. React + TypeScript + Vite + Tailwind CSS 3 + `lucide-react`, plus `three` for that hero only (lazy-loaded). No
+animation libraries: the pinned timeline is native scroll + CSS `sticky`.
 
 ## Run it
 
@@ -152,7 +154,8 @@ assistant gets a WebRTC conversation token from `GET /api/agent/session` using t
 | `src/hooks/useRoute.ts` | Tiny hash router + the route list the navbar, footer and prev/next links use. |
 | `src/components/` | One file per section (Hero, Simulator, MonitorPage, …); `ops/` is the Agent Ops dashboard. |
 | `src/hooks/` | Router, count-up, reveal-on-scroll, rAF loop, mobile/reduced-motion. |
-| `public/stages/` | Hero carousel images (background removed). Swap a file to change a stage's picture. |
+| `src/components/hero/` | Landing hero: `MixerReveal.tsx` (pin, scroll timeline, copy, labels; `REVEAL_CONFIG` at the top for timing, scroll length and colours) and `mixerScene.ts` (procedural 3D mixer + motor, materials, lights). The header comment explains how to swap in a real GLB model. |
+| `public/stages/device.png` | Fallback picture when WebGL is unavailable. |
 
 ## Calibrating the simulator / using real device data
 
