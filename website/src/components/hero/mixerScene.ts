@@ -12,6 +12,7 @@
  * Every part is a named group so a real model can replace it (see SWAPPING in MixerReveal.tsx).
  */
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export interface Stages {
   introEnd: number;
@@ -175,6 +176,9 @@ function pcbTexture() {
   });
 }
 
+const GLASS_OPACITY = 0.2;
+const SMOKE_OPACITY = 0.62;
+
 function materials(c: Palette, clip: THREE.Plane[]) {
   const micro = noise(6);
   const shell = (color: string, rough: number) =>
@@ -188,12 +192,10 @@ function materials(c: Palette, clip: THREE.Plane[]) {
     brushed: new THREE.MeshStandardMaterial({ color: '#d9dbe0', metalness: 1, roughness: 0.32, roughnessMap: micro, clippingPlanes: clip }),
     knob: new THREE.MeshPhysicalMaterial({ color: '#16161a', roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.08, clippingPlanes: clip }),
     rubber: new THREE.MeshStandardMaterial({ color: '#0d0d0f', roughness: 0.92, clippingPlanes: clip }),
-    glass: new THREE.MeshPhysicalMaterial({
-      color: '#ffffff', metalness: 0, roughness: 0.03, transmission: 1, thickness: 0.18, ior: 1.5,
-      attenuationColor: new THREE.Color('#d8eef2'), attenuationDistance: 3, clearcoat: 1, specularIntensity: 1,
-      side: THREE.DoubleSide, envMapIntensity: 1.3,
-    }),
-    smoke: new THREE.MeshPhysicalMaterial({ color: '#c9cdd2', roughness: 0.08, transmission: 0.92, thickness: 0.1, ior: 1.49, attenuationColor: new THREE.Color('#5a5f66'), attenuationDistance: 0.8, side: THREE.DoubleSide }),
+    // Reflective glass without transmission: transmission re-renders the whole scene every frame, which made
+    // the dive (jar filling the screen) lag on high-density displays. Env reflections + clearcoat carry the look.
+    glass: new THREE.MeshPhysicalMaterial({ color: '#eef6f8', metalness: 0, roughness: 0.04, clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 2.2, transparent: true, opacity: GLASS_OPACITY, depthWrite: false }),
+    smoke: new THREE.MeshPhysicalMaterial({ color: '#3b3f45', roughness: 0.12, clearcoat: 1, envMapIntensity: 1.8, transparent: true, opacity: SMOKE_OPACITY, side: THREE.DoubleSide, depthWrite: false }),
     jarBlack: new THREE.MeshPhysicalMaterial({ color: '#121214', roughness: 0.42, clearcoat: 0.5 }),
     blade: new THREE.MeshStandardMaterial({ color: '#e6e8ec', metalness: 0.9, roughness: 0.3, roughnessMap: micro, side: THREE.DoubleSide }),
     lamination: new THREE.MeshStandardMaterial({ color: c.steel, metalness: 0.75, roughness: 0.42, roughnessMap: micro }),
@@ -382,8 +384,13 @@ function gradTexture() {
 
 function buildJar(m: Mats) {
   const jar = new THREE.Group();
-  const shell = new THREE.Mesh(new THREE.LatheGeometry(v2(jarProfile), 96), m.glass);
-  shell.castShadow = true;
+  const jarGeo = new THREE.LatheGeometry(v2(jarProfile), 96);
+  const glassBack = m.glass.clone();
+  glassBack.side = THREE.BackSide;
+  const shellBack = new THREE.Mesh(jarGeo, glassBack);
+  shellBack.renderOrder = 1;
+  const shell = new THREE.Mesh(jarGeo, m.glass);
+  shell.renderOrder = 2;
   const scaleMat = new THREE.MeshBasicMaterial({ map: gradTexture(), transparent: true, depthWrite: false, side: THREE.DoubleSide });
   const scale = new THREE.Mesh(new THREE.LatheGeometry(v2([[1.0, 0.6], [1.085, 2.3]]), 16, Math.PI * 1.62, 0.55), scaleMat);
   scale.scale.setScalar(1.004);
@@ -415,7 +422,7 @@ function buildJar(m: Mats) {
   nut.position.y = 0.09;
   blades.add(hub, nut);
   blades.position.y = 0.32;
-  jar.add(shell, scale, base, handle, blades);
+  jar.add(shellBack, shell, scale, base, handle, blades);
 
   const lid = new THREE.Group();
   const lidTop = new THREE.Mesh(new THREE.CylinderGeometry(1.06, 1.06, 0.06, 96), m.smoke);
@@ -427,7 +434,7 @@ function buildJar(m: Mats) {
   lid.position.y = 2.66;
   jar.add(lid);
   jar.position.y = JAR_Y;
-  return { jar, lid, blades, scaleMat };
+  return { jar, lid, blades, scaleMat, glassBack };
 }
 
 // ---------------------------------------------------------------------------
@@ -473,18 +480,19 @@ function statorShape() {
 
 function buildStator(m: Mats) {
   const g = new THREE.Group();
-  const geo = new THREE.ExtrudeGeometry(statorShape(), { depth: STACK.t, bevelEnabled: false, curveSegments: 64 });
+  const geo = new THREE.ExtrudeGeometry(statorShape(), { depth: STACK.t, bevelEnabled: false, curveSegments: 48 });
   geo.rotateX(-Math.PI / 2);
   const total = STACK.slices * (STACK.t + STACK.gap);
-  for (let i = 0; i < STACK.slices; i++) {
-    const s = new THREE.Mesh(geo, m.lamination);
-    s.position.y = -total / 2 + i * (STACK.t + STACK.gap);
-    s.castShadow = true;
-    g.add(s);
-  }
+  // one draw call for the whole lamination stack
+  const stack = new THREE.Mesh(
+    mergeGeometries(Array.from({ length: STACK.slices }, (_, i) => geo.clone().translate(0, -total / 2 + i * (STACK.t + STACK.gap), 0))),
+    m.lamination,
+  );
+  stack.castShadow = true;
+  g.add(stack);
   // concentrated coils around each tooth: 3 layered bundles, end-turns proud of the stack.
   // Teeth sit at angles a (x = cos a, z = −sin a after rotateX), so coils are built on +x and rotated.
-  const coil = new THREE.Group();
+  const coilGeos: THREE.BufferGeometry[] = [];
   const halfW = STATOR.toothW / 2 + 0.05;
   const halfH = total / 2 + 0.075;
   const rc = 0.05;
@@ -499,15 +507,14 @@ function buildStator(m: Mats) {
         pts.push(new THREE.Vector3(r, cy - Math.sign(cy) * rc + Math.sin(a) * rc, cz - Math.sign(cz) * rc + Math.cos(a) * rc));
       }
     });
-    const tube = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true, 'centripetal'), 96, 0.042, 12, true), m.copper);
-    tube.castShadow = true;
-    coil.add(tube);
+    coilGeos.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true, 'centripetal'), 72, 0.042, 10, true));
   });
-  for (let i = 0; i < TEETH; i++) {
-    const c = coil.clone();
-    c.rotation.y = (i * Math.PI * 2) / TEETH;
-    g.add(c);
-  }
+  // all 27 bundles (3 layers × 9 teeth) in one draw call
+  const coils = new THREE.Mesh(
+    mergeGeometries(Array.from({ length: TEETH }, (_, i) => coilGeos.map(cg => cg.clone().rotateY((i * Math.PI * 2) / TEETH))).flat()),
+    m.copper,
+  );
+  g.add(coils);
   // Hall-sensor board on top of the stack
   const hall = new THREE.Mesh(new THREE.RingGeometry(0.52, 0.66, 48, 1, 0.2, 1.2), m.hallPcb);
   hall.rotation.x = -Math.PI / 2;
@@ -533,7 +540,6 @@ function buildRotor(m: Mats) {
       new THREE.LatheGeometry(v2([[0.43, -0.4], [0.462, -0.4], [0.462, 0.4], [0.43, 0.4], [0.43, -0.4]]), 10, a0, (Math.PI * 2) / poles - gapA),
       i % 2 ? m.nickel : m.nickelDark,
     );
-    mag.castShadow = true;
     g.add(mag);
   }
   const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 2.6, 32), m.shaft);
@@ -701,16 +707,17 @@ function cameraKeys(S: Stages, mobile: boolean): Key[] {
 // scene
 // ---------------------------------------------------------------------------
 
-export function createMixerScene(canvas: HTMLCanvasElement, opts: { stages: Stages; palette: Palette; mobile: boolean }) {
+export function createMixerScene(canvas: HTMLCanvasElement, opts: { stages: Stages; palette: Palette; mobile: boolean; pixelRatio: number }) {
   const { stages: S, palette, mobile } = opts;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, mobile ? 1.6 : 2));
+  renderer.setPixelRatio(opts.pixelRatio);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.0;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.localClippingEnabled = true;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.autoUpdate = false; // refreshed on demand in update()
 
   const scene = new THREE.Scene();
   scene.environment = studioEnvironment(renderer);
@@ -720,9 +727,9 @@ export function createMixerScene(canvas: HTMLCanvasElement, opts: { stages: Stag
   const key = new THREE.DirectionalLight('#fff3e6', 1.6);
   key.position.set(5, 11, 7);
   key.castShadow = true;
-  key.shadow.mapSize.set(mobile ? 1024 : 2048, mobile ? 1024 : 2048);
+  key.shadow.mapSize.set(1024, 1024);
   Object.assign(key.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 1, far: 30 });
-  key.shadow.radius = 6;
+  key.shadow.radius = 4;
   key.shadow.bias = -0.0004;
   const rim = new THREE.DirectionalLight('#d6e4ff', 1.3);
   rim.position.set(-7, 5, -6);
@@ -741,7 +748,7 @@ export function createMixerScene(canvas: HTMLCanvasElement, opts: { stages: Stag
   scene.add(root);
   const { body, dial } = buildBody(m);
   const deck = buildDeck(m);
-  const { jar, lid, blades, scaleMat } = buildJar(m);
+  const { jar, lid, blades, scaleMat, glassBack } = buildJar(m);
   const { stator, height: statorH } = buildStator(m);
   const rotor = buildRotor(m);
   const topBearing = bearing(m);
@@ -803,6 +810,8 @@ export function createMixerScene(canvas: HTMLCanvasElement, opts: { stages: Stag
   let spin = 0;
   let bladeSpin = 0;
   let lastT = 0;
+  let shadowP = -1;
+  let shadowT = 0;
 
   function update(p: number, t: number) {
     const dt = Math.min(0.05, Math.max(0, t - lastT));
@@ -822,13 +831,13 @@ export function createMixerScene(canvas: HTMLCanvasElement, opts: { stages: Stag
     lid.position.y = 2.66 + lidUp * 2.6;
     lid.rotation.x = lidUp * 0.35;
     lid.visible = lidUp < 0.98;
-    fade(m.smoke, 1 - lidUp);
+    m.smoke.opacity = SMOKE_OPACITY * (1 - lidUp);
 
     // ---- 3 · dive: through the jar, blades spinning, top cover cut away ----------------
     bladeSpin += dt * (0.6 + 9 * Math.sin(Math.PI * clamp01(dive * 1.2)));
     blades.rotation.y = bladeSpin;
     const jarFade = inOut(seg(dive, 0.5, 0.8)); // once the camera is past the blades
-    fade(m.glass, 1 - jarFade);
+    m.glass.opacity = glassBack.opacity = GLASS_OPACITY * (1 - jarFade);
     for (const mat of jarMats) fade(mat, 1 - jarFade);
     scaleMat.opacity = 1 - jarFade; // decal: always blended
     jar.visible = jarFade < 0.999;
@@ -871,6 +880,14 @@ export function createMixerScene(canvas: HTMLCanvasElement, opts: { stages: Stag
     fan.rotation.y = spin;
     topBearing.rotation.y = bottomBearing.rotation.y = spin * 0.6;
     (contact.material as THREE.MeshBasicMaterial).opacity = 1 - exp * 0.5;
+
+    // floor shadows: re-render only when the casters moved noticeably; the floor is out of view mid-dive
+    const floorHidden = p > S.riseEnd + 0.02 && p < S.diveEnd;
+    if (!floorHidden && (shadowP < 0 || Math.abs(p - shadowP) > 0.0015 || (p < S.introEnd && t - shadowT > 0.1))) {
+      renderer.shadowMap.needsUpdate = true; // idle float: ~10 shadow updates a second is plenty
+      shadowP = p;
+      shadowT = t;
+    }
   }
 
   function anchors(): Anchor[] {
@@ -901,7 +918,7 @@ export function createMixerScene(canvas: HTMLCanvasElement, opts: { stages: Stag
 
   /** Compile opaque and transparent variants up front so the first fade never stalls a frame. */
   function warmUp() {
-    const fading: THREE.Material[] = [...shellMats, ...jarMats, m.glass, m.smoke];
+    const fading: THREE.Material[] = [...shellMats, ...jarMats];
     update(0, 0);
     for (const v of [true, false]) {
       for (const mat of fading) {
@@ -910,6 +927,15 @@ export function createMixerScene(canvas: HTMLCanvasElement, opts: { stages: Stag
       }
       renderer.compile(scene, camera);
     }
+    // The GPU driver builds pipeline state lazily on the first draw of each new state combination (clipped
+    // interior, exploding parts, fading shell…). Draw every phase of the timeline once now, inside this task,
+    // so those costs land in page load instead of mid-scroll. Only the last frame (the start) is ever shown.
+    for (const p of [0.18, 0.3, 0.38, 0.44, 0.5, 0.56, 0.6, 0.64, 0.7, 0.8, 0.9, 1]) {
+      update(p, 0);
+      renderer.shadowMap.needsUpdate = true;
+      renderer.render(scene, camera);
+    }
+    shadowP = -1;
     update(0, 0);
   }
 

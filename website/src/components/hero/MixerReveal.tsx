@@ -24,6 +24,7 @@ import type { MixerScene, Stages } from './mixerScene';
 // ---------------------------------------------------------------------------
 export const REVEAL_CONFIG = {
   scrollVh: { desktop: 380, mobile: 270 }, // pinned scroll distance (viewport heights)
+  maxPixelRatio: { desktop: 1.5, mobile: 1.25 }, // 3D resolution cap; 2× costs ~78% more pixels for no visible gain
   spring: 6.5, // scrub follow: critically damped spring stiffness (higher = snappier, lower = floatier)
   stages: {
     introEnd: 0.12, // 1 · 3/4 product shot, headline
@@ -61,6 +62,9 @@ export default function MixerReveal() {
   const stage = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const svg = useRef<SVGSVGElement>(null);
+  const glow = useRef<HTMLDivElement>(null);
+  const cue = useRef<HTMLDivElement>(null);
+  const probe = useRef<HTMLElement>(null);
   const labelEls = useRef<Record<string, HTMLDivElement | null>>({});
   const textEls = useRef<(HTMLDivElement | null)[]>([]);
   const [failed, setFailed] = useState(false);
@@ -78,6 +82,14 @@ export default function MixerReveal() {
     let vel = 0; // spring velocity of the timeline
     let slowFrames = 0;
     let cancelled = false;
+    const lastText = [-1, -1, -1];
+    let labelsShown = false;
+    const sizes: Record<string, { w: number; h: number }> = {};
+    const measureLabels = () => {
+      for (const [id, n] of Object.entries(labelEls.current)) if (n) sizes[id] = { w: n.offsetWidth, h: n.offsetHeight };
+    };
+    measureLabels();
+    void document.fonts?.ready.then(measureLabels);
 
     const readScroll = () => {
       if (reduced || !section.current || !stage.current) return;
@@ -93,7 +105,8 @@ export default function MixerReveal() {
       const fades = [1 - seg(p, S.introEnd - 0.03, S.introEnd + 0.06), band(p, S.riseEnd - 0.04, S.riseEnd + 0.04, S.diveEnd - 0.06, S.diveEnd), seg(p, S.focusStart + 0.02, S.focusEnd)].map(smooth);
       fades.forEach((o, i) => {
         const node = t[i];
-        if (!node) return;
+        if (!node || Math.abs(o - lastText[i]) < 0.002) return;
+        lastText[i] = o;
         node.style.opacity = String(reduced ? (i === 2 ? 1 : 0) : o);
         node.style.transform = `translate3d(0, ${(1 - o) * 18}px, 0)`;
         node.style.visibility = o < 0.01 && !reduced ? 'hidden' : 'visible';
@@ -102,10 +115,20 @@ export default function MixerReveal() {
       if (!scene || !svg.current) return;
       const lo = seg(p, S.focusStart + 0.02, S.focusStart + 0.14);
       const labelOpacity = reduced ? 1 : lo * lo * (3 - 2 * lo);
+      if (labelOpacity < 0.001) {
+        // labels hidden: clear once, then skip the projection and DOM work entirely
+        if (labelsShown) {
+          for (const n of Object.values(labelEls.current)) if (n) n.style.opacity = '0';
+          svg.current.innerHTML = '';
+          labelsShown = false;
+        }
+        return;
+      }
+      labelsShown = true;
       const w = stage.current!.clientWidth;
       const lines: string[] = [];
       const anchors = scene.anchors();
-      const widest = Math.max(...Object.values(labelEls.current).map(n => n?.offsetWidth ?? 0));
+      const widest = Math.max(0, ...Object.values(sizes).map(z => z.w));
       // teardown style: one column right of the motor; labels pushed apart so they never overlap
       const col = Math.min(w - widest - 12, Math.max(...anchors.map(a => a.x)) + (mobile ? 18 : 56));
       const gap = mobile ? 30 : 50;
@@ -117,7 +140,7 @@ export default function MixerReveal() {
         lastY = ly;
         const lx = Math.max(a.x + 10, col);
         node.style.opacity = String(a.visible ? labelOpacity : 0);
-        node.style.transform = `translate3d(${lx + 8}px, ${ly - node.offsetHeight / 2}px, 0)`;
+        node.style.transform = `translate3d(${lx + 8}px, ${ly - (sizes[a.id]?.h ?? 40) / 2}px, 0)`;
         if (labelOpacity > 0.01)
           lines.push(
             `<g opacity="${labelOpacity}"><polyline points="${a.x},${a.y} ${lx - 18},${ly} ${lx},${ly}" fill="none" stroke="rgba(246,244,239,0.55)" stroke-width="1"/><circle cx="${a.x}" cy="${a.y}" r="3.5" fill="#E31E24" stroke="#fff" stroke-width="1.2"/></g>`,
@@ -144,8 +167,8 @@ export default function MixerReveal() {
       }
       shown = clamp01(shown);
       // keep 60 fps on heavy screens: step the resolution down if frames run long (never back up)
-      slowFrames = dt > 1 / 45 ? slowFrames + 1 : Math.max(0, slowFrames - 1);
-      if (slowFrames > 40 && scene.pixelRatio() > 1) {
+      slowFrames = dt > 1 / 48 ? slowFrames + 1 : Math.max(0, slowFrames - 2);
+      if (slowFrames > 18 && scene.pixelRatio() > 1) {
         scene.setPixelRatio(Math.max(1, scene.pixelRatio() - 0.25));
         slowFrames = 0;
       }
@@ -160,12 +183,15 @@ export default function MixerReveal() {
       scene.update(shown, reduced ? 0 : now / 1000);
       scene.render();
       paintOverlay(shown);
-      section.current?.style.setProperty('--reveal', shown.toFixed(4));
+      if (glow.current) glow.current.style.opacity = String(Math.min(1, shown * 1.4));
+      if (cue.current) cue.current.style.opacity = String(Math.max(0, 1 - shown * 8));
+      probe.current?.style.setProperty('--reveal', shown.toFixed(4)); // for tests / debugging only
     };
 
     const resize = () => {
       if (!scene || !stage.current) return;
       scene.resize(stage.current.clientWidth, stage.current.clientHeight);
+      measureLabels();
       readScroll();
     };
 
@@ -173,7 +199,7 @@ export default function MixerReveal() {
       .then(({ createMixerScene }) => {
         if (cancelled) return;
         try {
-          scene = createMixerScene(el, { stages: S, palette: REVEAL_CONFIG.palette, mobile });
+          scene = createMixerScene(el, { stages: S, palette: REVEAL_CONFIG.palette, mobile, pixelRatio: Math.min(window.devicePixelRatio || 1, mobile ? REVEAL_CONFIG.maxPixelRatio.mobile : REVEAL_CONFIG.maxPixelRatio.desktop) });
         } catch {
           setFailed(true);
           return;
@@ -212,9 +238,17 @@ export default function MixerReveal() {
           className="pointer-events-none absolute inset-0"
           style={{
             background:
-              'radial-gradient(60% 55% at 50% 58%, rgba(255,255,255,0.07) 0%, rgba(255,255,255,0) 60%), radial-gradient(40% 40% at 50% 55%, rgba(227,30,36,calc(var(--reveal, 0) * 0.16)) 0%, rgba(227,30,36,0) 70%), linear-gradient(#0A0A0C, #0E0E10)',
+              'radial-gradient(60% 55% at 50% 58%, rgba(255,255,255,0.07) 0%, rgba(255,255,255,0) 60%), linear-gradient(#0A0A0C, #0E0E10)',
           }}
         />
+        {/* brand glow: its own layer, faded with opacity only (no full-screen repaint per frame) */}
+        <div
+          ref={glow}
+          aria-hidden
+          className="pointer-events-none absolute inset-0 opacity-0 will-change-[opacity]"
+          style={{ background: 'radial-gradient(40% 40% at 50% 55%, rgba(227,30,36,0.16) 0%, rgba(227,30,36,0) 70%)' }}
+        />
+        <i ref={probe} data-reveal-probe hidden />
         {failed ? (
           <img src="/stages/device.png" alt="Havells BLDC mixer grinder" className="absolute left-1/2 top-1/2 w-[min(70vw,460px)] -translate-x-1/2 -translate-y-1/2" />
         ) : (
@@ -294,7 +328,7 @@ export default function MixerReveal() {
 
         {/* scroll cue */}
         {!reduced && (
-          <div aria-hidden className="pointer-events-none absolute bottom-5 left-1/2 flex -translate-x-1/2 flex-col items-center gap-1 text-white/55" style={{ opacity: 'calc(1 - var(--reveal, 0) * 8)' }}>
+          <div ref={cue} aria-hidden className="pointer-events-none absolute bottom-5 left-1/2 flex -translate-x-1/2 flex-col items-center gap-1 text-white/55 will-change-[opacity]">
             <span className="font-mono text-[10px] uppercase tracking-[0.3em]">Scroll to open</span>
             <ChevronDown className="h-4 w-4 animate-bounce" />
           </div>
