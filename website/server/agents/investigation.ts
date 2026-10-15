@@ -240,7 +240,7 @@ const planner = agentNode<S>('planner', async (s, signal) => {
   }
   const { tasks, adjustments } = enforcePlan(proposed, ctx);
   if (meta.status === 'fallback') for (const t of tasks) t.source = 'enforced';
-  const plan: Plan = { reasoning, hypotheses, tasks, adjustments: meta.status === 'fallback' ? [] : adjustments };
+  const plan: Plan = { reasoning, hypotheses, tasks, adjustments: meta.status === 'fallback' ? adjustments.filter(a => a.startsWith('Skipped')) : adjustments };
   return { status: 'done', ...meta, reasoning, output: plan as unknown as Record<string, unknown> } as AgentResult;
 });
 

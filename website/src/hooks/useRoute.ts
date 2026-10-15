@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 export const ROUTES = [
   { path: '/', label: 'Home' },
   { path: '/ops', label: 'Agent Ops' },
+  { path: '/agents', label: 'Orchestration' },
   { path: '/live', label: 'Live data' },
   { path: '/monitor', label: 'Monitoring' },
   { path: '/simulator', label: 'Simulator' },

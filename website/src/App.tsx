@@ -6,6 +6,7 @@ import NextPage from './components/NextPage';
 import Simulator from './components/Simulator';
 import Footer from './components/Footer';
 import OpsPage from './components/ops/OpsPage';
+import OrchestrationPage from './components/ops/OrchestrationPage';
 import AuthPage from './components/AuthPage';
 import LivePage from './components/LivePage';
 import MonitorPage from './components/MonitorPage';
@@ -22,6 +23,7 @@ const PAGES: Record<RoutePath, () => ReactNode> = {
     </>
   ),
   '/ops': () => <OpsPage />,
+  '/agents': () => <OrchestrationPage />,
   '/simulator': () => <Simulator />,
   '/live': () => <LivePage />,
   '/monitor': () => <MonitorPage />,
@@ -52,7 +54,7 @@ export default function App() {
       <main id="main" tabIndex={-1} key={route} className="outline-none">
         {PAGES[route]()}
       </main>
-      {route !== '/' && route !== '/ops' && isPublicPage(route) && <NextPage route={route} />}
+      {route !== '/' && route !== '/ops' && route !== '/agents' && isPublicPage(route) && <NextPage route={route} />}
       <Footer showHeadline={route === '/'} />
     </>
   );

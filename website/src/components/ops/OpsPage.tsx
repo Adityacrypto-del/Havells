@@ -1,19 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Bot, KeyRound, ListChecks, Loader2, LogIn, Play, Zap } from 'lucide-react';
+import { Bot, ListChecks, Loader2, LogIn, Play, Zap } from 'lucide-react';
 import { api, ApiError } from '../../lib/api';
 import type { Overview, Run, RunSummary, StreamMsg } from '../../lib/agents';
 import { useAuth } from '../../hooks/useAuth';
 import { hashParams, href } from '../../hooks/useRoute';
 import { Section, SectionHeader } from '../ui';
-import { AgentsPanel, RunList, SettingsPanel, StartPanel } from './OpsPanels';
+import { RunList, StartPanel } from './OpsPanels';
 import RunDetail from './RunDetail';
 
-type Tab = 'runs' | 'start' | 'agents' | 'settings';
+type Tab = 'runs' | 'start';
 const TABS: [Tab, string, typeof Bot][] = [
   ['runs', 'Runs', ListChecks],
   ['start', 'Start a workflow', Play],
-  ['agents', 'Agents', Bot],
-  ['settings', 'API key & models', KeyRound],
 ];
 const isTab = (t: string | null): t is Tab => TABS.some(([k]) => k === t);
 
@@ -192,6 +190,9 @@ function Ops() {
             {t === 'runs' && review > 0 && <span className="rounded-full bg-[#F2A900] px-1.5 text-[11px] text-black">{review}</span>}
           </button>
         ))}
+        <a href={href('/agents')} className="flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-white/70 hover:text-white">
+          <Bot aria-hidden className="h-4 w-4" /> Manage agents & keys →
+        </a>
         <span className="ml-auto flex items-center gap-1.5 self-center px-3 text-xs opacity-60">
           <span className="h-1.5 w-1.5 rounded-full" style={{ background: live ? '#22C55E' : '#8A8A8E' }} /> {live ? 'Live' : 'Reconnecting'}
         </span>
@@ -225,12 +226,8 @@ function Ops() {
             )}
           </div>
         </div>
-      ) : tab === 'start' ? (
-        <StartPanel overview={overview} onStarted={started} />
-      ) : tab === 'agents' ? (
-        <AgentsPanel overview={overview} onChanged={loadOverview} />
       ) : (
-        <SettingsPanel overview={overview} onChanged={loadOverview} />
+        <StartPanel overview={overview} onStarted={started} />
       )}
     </Section>
   );

@@ -1,7 +1,7 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { Brain, Cpu, KeyRound, Loader2, Play, RefreshCw, Trash2, User } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Brain, KeyRound, Loader2, Play, RefreshCw, Trash2 } from 'lucide-react';
 import { api, ApiError, fmtUnix } from '../../lib/api';
-import { human, RUN_STYLE, type AgentInfo, type AgentSettings, type MonitorEvent, type OpsEvent, type Overview } from '../../lib/agents';
+import { human, RUN_STYLE, type AgentSettings, type MonitorEvent, type OpsEvent, type Overview } from '../../lib/agents';
 
 const SEV_COLOR: Record<string, string> = { info: '#22C55E', warning: '#F2A900', critical: '#F97316', emergency: '#E31E24' };
 const card = 'rounded-3xl border border-white/10 bg-[#17171A] p-5 sm:p-6';
@@ -178,103 +178,6 @@ export function StartPanel({ overview, onStarted }: { overview: Overview; onStar
           {busy === 'fleet' ? <Loader2 aria-hidden className="h-4 w-4 animate-spin" /> : <Play aria-hidden className="h-4 w-4" />} Run fleet review
         </button>
       </section>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// agents roster
-// ---------------------------------------------------------------------------
-
-const KIND = {
-  llm: { icon: Brain, label: 'Gemini', color: '#8FB0F5' },
-  deterministic: { icon: Cpu, label: 'Deterministic', color: '#22C55E' },
-  human: { icon: User, label: 'Human', color: '#F2A900' },
-} as const;
-
-function AgentRow({ a, models, onSaved }: { a: AgentInfo; models: { id: string }[]; onSaved: () => void }) {
-  const [value, setValue] = useState(a.override ?? '');
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  const K = KIND[a.kind];
-  const save = async (e: FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    setErr(null);
-    try {
-      await api('/agents/settings', { method: 'PUT', body: { agentModels: { [a.id]: value.trim() || null } } });
-      onSaved();
-    } catch (x) {
-      setErr(x instanceof ApiError ? x.message : 'Save failed');
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <li className="grid gap-3 py-4 md:grid-cols-[1fr_280px]">
-      <div>
-        <p className="flex flex-wrap items-center gap-2">
-          <K.icon aria-hidden className="h-4 w-4" style={{ color: K.color }} />
-          <span className="font-semibold">{a.name}</span>
-          <span className="rounded-full border px-2 py-0.5 text-[10px] uppercase tracking-wider" style={{ borderColor: K.color, color: K.color }}>
-            {K.label}
-          </span>
-          <span className="font-mono text-[11px] opacity-50">{a.id}</span>
-        </p>
-        <p className="mt-1 text-sm opacity-80">{a.role}</p>
-        <p className="mt-1 text-xs opacity-55">Guardrail: {a.guardrail}</p>
-      </div>
-      {a.kind === 'llm' ? (
-        <form onSubmit={save} className="text-sm">
-          <label className="block">
-            <span className="opacity-60">Model {a.override ? '(override)' : `(${a.tier} default)`}</span>
-            <div className="mt-1 flex gap-2">
-              <input
-                value={value}
-                onChange={e => setValue(e.target.value)}
-                list="gemini-models"
-                placeholder={a.model ?? ''}
-                aria-label={`Model for ${a.name}`}
-                className="w-full rounded-xl border border-white/15 bg-black/40 px-3 py-2 font-mono text-xs"
-              />
-              <button type="submit" disabled={busy || value === (a.override ?? '')} className={`${btn} bg-white/10 px-3 py-1.5 text-xs hover:bg-white/20`}>
-                Save
-              </button>
-            </div>
-          </label>
-          {err && <p role="alert" className="mt-1 text-xs text-[#FF8A8E]">{err}</p>}
-          <datalist id="gemini-models">
-            {models.map(m => (
-              <option key={m.id} value={m.id} />
-            ))}
-          </datalist>
-        </form>
-      ) : (
-        <p className="self-center text-sm opacity-50">No model: {a.kind === 'human' ? 'a service engineer decides' : 'plain, testable code'}</p>
-      )}
-    </li>
-  );
-}
-
-export function AgentsPanel({ overview, onChanged }: { overview: Overview; onChanged: () => void }) {
-  const { models } = useModels(overview.settings.gemini.configured);
-  return (
-    <div className="space-y-5">
-      {overview.workflows.map(w => (
-        <section key={w.id} className={card}>
-          <h3 className="font-display text-xl uppercase">{w.name}</h3>
-          <p className="mt-1 text-sm opacity-70">
-            {w.description} <span className="opacity-70">Trigger: {w.trigger}.</span>
-          </p>
-          <ul className="mt-2 divide-y divide-white/5">
-            {overview.agents
-              .filter(a => a.workflows.includes(w.id))
-              .map(a => (
-                <AgentRow key={a.id} a={a} models={models} onSaved={onChanged} />
-              ))}
-          </ul>
-        </section>
-      ))}
     </div>
   );
 }
