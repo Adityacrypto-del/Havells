@@ -17,7 +17,7 @@ export default function Navbar({ route }: { route: RoutePath }) {
             K
           </span>
           <span className="font-display text-lg uppercase leading-none tracking-tight">
-            Kyro<span className="text-[#E31E24]">.</span>
+            Kyro
           </span>
         </a>
 
