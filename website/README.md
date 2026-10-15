@@ -148,7 +148,7 @@ assistant gets a WebRTC conversation token from `GET /api/agent/session` using t
 | `src/sim/engine.ts` | Simulator physics, Loop 1 reflex rules, root-cause scoring. No React. |
 | `server/agents/` | Agent Ops: `investigation.ts` + `fleetReview.ts` (LangGraph graphs), `runs.ts` execution, `llm.ts` Gemini, `settings.ts` key/models, `monitor.ts` bridge to the Python models, `store.ts` run records. |
 | `server/` | API: `index.ts` routes, `liveFleet.ts` + `liveDb.ts` live generator and fault capture, `fleet.ts` + `npz.ts` + `evaluate.ts` recorded-fleet streaming, `policy.ts` alert rules, `callAgent.ts` ElevenLabs/Twilio, `locality.ts` centre assignment, `db.ts` schema. Data in `server/data/` (git-ignored). |
-| `src/App.tsx` | Page map. Hash routes: `#/`, `#/ops`, `#/live`, `#/monitor`, `#/simulator`, `#/database`, plus `#/login`, `#/signup`, `#/customer`, `#/service`. |
+| `src/App.tsx` | Page map. Hash routes: `#/`, `#/ops`, `#/agents` (Orchestration), `#/live`, `#/monitor`, `#/simulator`, `#/database`, plus `#/login`, `#/signup`, `#/customer`, `#/service`. |
 | `src/hooks/useRoute.ts` | Tiny hash router + the route list the navbar, footer and prev/next links use. |
 | `src/components/` | One file per section (Hero, Simulator, MonitorPage, …); `ops/` is the Agent Ops dashboard. |
 | `src/hooks/` | Router, count-up, reveal-on-scroll, rAF loop, mobile/reduced-motion. |

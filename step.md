@@ -111,7 +111,8 @@ Open http://localhost:5173.
 | Page | URL |
 |---|---|
 | Home | http://localhost:5173/#/ |
-| **Agent Ops** (service login) | http://localhost:5173/#/ops |
+| **Agent Ops**: run and review investigations (service login) | http://localhost:5173/#/ops |
+| **Orchestration**: manage agents, models, key, automation (service login) | http://localhost:5173/#/agents |
 | Live data (live fleet + recorded runs) | http://localhost:5173/#/live |
 | Monitoring (Python backend, ML models) | http://localhost:5173/#/monitor |
 | Database browser | http://localhost:5173/#/database |
@@ -176,15 +177,22 @@ cd website && npm run seed && npm run server
 
 Log in as `service@demo.local`, then open http://localhost:5173/#/ops.
 
+**Agent Ops** (http://localhost:5173/#/ops) is where you *operate* runs:
+
 | Tab | What you do there |
 |---|---|
 | Runs | Pick a run. You see the orchestrator's reasoning, then the **agent dependency graph** (click an agent for its reasoning and output), then the **causal dependency graph**. When a run needs review, a panel lets you approve, edit or reject the ticket. |
 | Start a workflow | **Fault investigation** on a live-fleet event or a **monitoring-backend event**, or a **Fleet review** for a time period. |
-| Agents | All the agents, what each one does, its guardrail, and a per-agent Gemini model override. |
-| API key & models | Save and verify a Gemini key; set the default fast and reasoning models. |
 
-The **Auto-investigate** switch in the header starts an investigation for every reflex stop or critical event, at most
-one per motor every 2 minutes.
+**Orchestration** (http://localhost:5173/#/agents) is where you *manage* the agents:
+
+| Section | What you do there |
+|---|---|
+| Orchestration blueprint | The full agent graph for each workflow and the dependencies that always hold. Click an agent to manage it. |
+| All agents | Switch optional agents on or off (trend, fleet similarity, ML model; the safety chain is locked), set each Gemini agent's model, and see per-agent runs, ok/fallback/error counts and average time. |
+| Agent panel | What the agent does, when it runs, what it waits for, its guardrail, and its last 12 results with links to the runs. |
+| Automation | Auto-investigate on/off, which events trigger it (reflex stop, critical, sensor fault), and the per-motor cooldown. |
+| Gemini key & default models | Save and verify the key; set the fast and reasoning tier models. |
 
 The same thing from the terminal (you need a logged-in cookie first):
 
@@ -202,6 +210,10 @@ curl -b /tmp/ck -H "Content-Type: application/json" -d '{"workflow":"fault_inves
 curl -b /tmp/ck -H "Content-Type: application/json" -d '{"workflow":"fleet_review","hours":24}' http://localhost:8787/api/agents/runs
 
 curl -b /tmp/ck http://localhost:8787/api/agents/runs/1             # run + every agent step
+curl -b /tmp/ck http://localhost:8787/api/agents/orchestration       # blueprint, per-agent stats, settings
+curl -b /tmp/ck -X PUT -H "Content-Type: application/json" \
+  -d '{"agentEnabled":{"trend":false},"autoTriggers":["reflex_stop","critical"],"autoCooldownS":120}' \
+  http://localhost:8787/api/agents/settings                          # switch agents / automation rules
 curl -b /tmp/ck -H "Content-Type: application/json" \
   -d '{"decision":"approve","confirmedFault":"jar_jam","notes":"jar overfilled"}' http://localhost:8787/api/agents/runs/1/review
 curl -b /tmp/ck -X POST http://localhost:8787/api/agents/runs/1/cancel

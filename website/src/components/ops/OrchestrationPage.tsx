@@ -211,7 +211,7 @@ function AgentTable({ agents, selected, onSelect, onChanged, gemini }: { agents:
           <option key={m.id} value={m.id} />
         ))}
       </datalist>
-      <div className="mt-4 overflow-x-auto">
+      <div className="relative mt-4 overflow-x-auto">
         <table className="w-full min-w-[720px] text-left text-sm">
           <thead className="text-[11px] uppercase tracking-wider opacity-55">
             <tr>
