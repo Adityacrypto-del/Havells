@@ -101,7 +101,7 @@ The second says `Live fleet generating data · fault-only storage in …/data/mi
 
 **Terminal 3: website**
 
-```bash
+```bashh
 cd website
 npm run dev             # http://localhost:5173
 ```
