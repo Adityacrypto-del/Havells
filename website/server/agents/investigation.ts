@@ -17,6 +17,7 @@ import { edgeFor } from '../fleet.ts';
 import { describe as describeCause } from '../policy.ts';
 import { audit, liveDb, notify } from '../liveDb.ts';
 import { deviceHistory, loadEvent, similarEvents, type EventContext } from './context.ts';
+import { CLASS_TO_FAULT, mlEvidence, modelMetrics, MonitorUnavailable } from './monitor.ts';
 import { fallbackReason, structured } from './llm.ts';
 import { agentNode, clamp01, mergeResults, pct } from './node.ts';
 import type { AgentResult } from './store.ts';
@@ -25,14 +26,15 @@ import type { AgentResult } from './store.ts';
 // plan: the agent dependency graph
 // ---------------------------------------------------------------------------
 
-export const PLANNABLE = ['sensor_health', 'trend', 'diagnostic', 'root_cause', 'fleet_similarity', 'safety_gate', 'recommendation', 'ticket', 'hitl', 'learning'] as const;
+export const PLANNABLE = ['sensor_health', 'trend', 'ml_models', 'diagnostic', 'root_cause', 'fleet_similarity', 'safety_gate', 'recommendation', 'ticket', 'hitl', 'learning'] as const;
 type Plannable = (typeof PLANNABLE)[number];
 
 /** Edges that always hold when both agents are in the plan (safety ordering, data needs). */
 const HARD_DEPS: Record<Plannable, Plannable[]> = {
   sensor_health: [],
   trend: [],
-  diagnostic: ['sensor_health'],
+  ml_models: [],
+  diagnostic: ['sensor_health', 'ml_models'],
   root_cause: ['diagnostic'],
   fleet_similarity: ['diagnostic'],
   safety_gate: ['sensor_health', 'diagnostic'],
@@ -71,6 +73,7 @@ export function enforcePlan(proposed: { agent: string; depends_on: string[]; why
   }
   const required = [...ALWAYS];
   if (ctx.event.kind !== 'sensor_fault') required.push('diagnostic', 'root_cause');
+  if (fromMonitor(ctx)) required.push('ml_models');
   for (const a of required)
     if (!byAgent.has(a)) {
       byAgent.set(a, { agent: a, dependsOn: [], why: 'Mandatory for every investigation', focus: '', source: 'enforced' });
@@ -101,6 +104,9 @@ export function enforcePlan(proposed: { agent: string; depends_on: string[]; why
   }
   return { tasks: topo([...byAgent.values()])!, adjustments };
 }
+
+/** Event imported from the Python monitoring backend (raw signals scored by Isolation Forest + XGBoost). */
+const fromMonitor = (ctx: EventContext) => ctx.event.details.source === 'monitor';
 
 function topo(tasks: PlanTask[]): PlanTask[] | null {
   const left = new Map(tasks.map(t => [t.agent, t]));
@@ -193,6 +199,7 @@ const planner = agentNode<S>('planner', async (s, signal) => {
   const ctx = s.ctx!;
   const roster =
     'sensor_health: scores stored windows OK/DEGRADED/FAILED (deterministic). trend: this motor’s last 24 h of events (deterministic). ' +
+    'ml_models: what the trained Isolation Forest + XGBoost models said about the windows around the event, with their test metrics (only motors of the monitoring backend have model scores). ' +
     'diagnostic: classifies the fault with confidence (LLM). root_cause: ranks knowledge-graph root causes and builds the causal graph (LLM). ' +
     'fleet_similarity: same fault on other motors and past review outcomes (deterministic). safety_gate: deterministic policy gate. ' +
     'recommendation: steps, parts, urgency, customer wording (LLM). ticket: drafts the service ticket. hitl: human review. learning: training label from the review.';
@@ -203,7 +210,7 @@ const planner = agentNode<S>('planner', async (s, signal) => {
       'planner',
       PlannerOut,
       `${SYSTEM_BASE} You are the orchestrator. First reason about the event, then build a dependency graph of agents (a DAG) that investigates it. ` +
-        'sensor_health, safety_gate, recommendation, ticket, hitl and learning always run; diagnostic and root_cause always run unless the event is a pure sensor fault. ' +
+        'sensor_health, safety_gate, recommendation, ticket, hitl and learning always run; diagnostic and root_cause always run unless the event is a pure sensor fault; ml_models always runs for monitoring-backend motors. ' +
         'You decide whether trend and fleet_similarity are worth running, the dependency edges, and a specific focus for each agent.',
       `Agents available:\n${roster}\n\nEvent:\n${facts(eventBrief(ctx))}\n\nFeature summary over the recorded windows (first/last/min/max/mean):\n${facts(ctx.featureSummary)}`,
       signal,
@@ -284,6 +291,53 @@ const trend = agentNode<S>('trend', s => {
   };
 });
 
+// ---- ML models (deterministic: Isolation Forest + XGBoost from havells_monitor) ----
+type MlOut = {
+  applicable: boolean;
+  available?: boolean;
+  xgboost?: { topClass: string | null; faultCode: string | null; meanConfidence: number | null; votes: Record<string, number>; uncertainWindows: number; topFeatures: string[] };
+  isolationForest?: { anomalousWindows: number; maxScore: number | null; threshold: number | null };
+  windows?: number;
+  testMetrics: ReturnType<typeof modelMetrics>;
+};
+
+const mlModels = agentNode<S>('ml_models', async s => {
+  const ctx = s.ctx!;
+  const metrics = modelMetrics();
+  const metricLine = metrics?.xgboost?.macroF1 != null ? `Deployed XGBoost test macro-F1 ${Number(metrics.xgboost.macroF1).toFixed(3)} on unseen synthetic motors.` : 'Model test metrics not found (reports/ml/training_report.json).';
+  if (!fromMonitor(ctx)) {
+    return {
+      status: 'done',
+      reasoning: `1. ${ctx.event.device} is a live-fleet motor: it streams 0.25 s edge summaries, not the raw 3.2 kHz vibration/current the models need (feature set fx-2.0.0).\n2. So there are no Isolation Forest / XGBoost scores for this event; the diagnosis rests on the edge rules and the knowledge graph.\n3. ${metricLine}`,
+      output: { applicable: false, testMetrics: metrics } satisfies MlOut,
+    };
+  }
+  try {
+    const ev = await mlEvidence(ctx.event.device, ctx.event.ts);
+    const x = ev.xgboost;
+    const f = ev.isolationForest;
+    const classF1 = x.topClass && metrics?.xgboost?.perClassF1 ? metrics.xgboost.perClassF1[x.topClass] : undefined;
+    const steps = [
+      `1. ${ev.windows} model windows in the 20 s before and 5 s after the event; data quality ${Object.entries(ev.quality).map(([k, v]) => `${k} ×${v}`).join(', ') || 'n/a'}.`,
+      x.topClass
+        ? `2. XGBoost majority class: ${x.topClass} (→ ${x.faultCode}) in ${x.votes[x.topClass]} confident windows, mean confidence ${pct(x.meanConfidence ?? 0)}; ${x.uncertainWindows} windows uncertain. Votes: ${Object.entries(x.votes).map(([k, v]) => `${k} ${v}`).join(', ')}.`
+        : `2. XGBoost gave no confident class (${x.uncertainWindows} uncertain windows; the motor may have stopped before enough running windows).`,
+      `3. Isolation Forest: ${f.anomalousWindows} anomalous windows, max score ${f.maxScore ?? 'n/a'} vs threshold ${f.threshold ?? 'n/a'}.`,
+      x.topFeatures.length ? `4. Most cited features (TreeSHAP): ${x.topFeatures.join(', ')}.` : '4. No feature attributions recorded.',
+      `5. ${metricLine}${classF1 != null ? ` Test F1 for ${x.topClass}: ${Number(classF1).toFixed(2)}${Number(classF1) < 0.7 ? ' (weak class: treat with caution)' : ''}.` : ''}`,
+    ];
+    return { status: 'done', reasoning: steps.join('\n'), output: { applicable: true, available: true, ...ev } as unknown as Record<string, unknown> };
+  } catch (e) {
+    if (!(e instanceof MonitorUnavailable)) throw e;
+    return {
+      status: 'fallback',
+      fallback: e.message,
+      reasoning: `1. ${e.message}\n2. Without the backend the model scores for this event cannot be read; the diagnosis falls back to the stored windows and rules.`,
+      output: { applicable: true, available: false, testMetrics: metrics } satisfies MlOut,
+    };
+  }
+});
+
 // ---- diagnostic (Gemini) ----
 const TRIP_TO_FAULT: Record<string, string> = {
   'Stall / jam': 'jar_jam',
@@ -297,6 +351,7 @@ const TRIP_TO_FAULT: Record<string, string> = {
 const diagnostic = agentNode<S>('diagnostic', async (s, signal) => {
   const ctx = s.ctx!;
   const health = out<{ state: string; score: number }>(s, 'sensor_health');
+  const ml = out<MlOut>(s, 'ml_models');
   const codes = ctx.faultTypes.map(f => f.code) as [string, ...string[]];
   const Out = z.object({
     reasoning: z.string().describe('Numbered reasoning from the feature values to the fault, including why the main alternatives are less likely.'),
@@ -305,16 +360,18 @@ const diagnostic = agentNode<S>('diagnostic', async (s, signal) => {
     evidence: z.array(z.object({ feature: z.string(), observation: z.string() })).describe('Feature values that support the diagnosis.'),
     alternatives: z.array(z.object({ fault_code: z.enum(codes), confidence: z.number() })),
   });
-  const fallbackCode = ctx.event.kind === 'sensor_fault' ? 'sensor_fault' : (ctx.ruleDiagnosis?.faultCode ?? TRIP_TO_FAULT[ctx.event.rule ?? ''] ?? 'healthy');
-  const fallbackConf = ctx.ruleDiagnosis?.confidence ?? (TRIP_TO_FAULT[ctx.event.rule ?? ''] ? 0.75 : 0.4);
+  const mlCode = ml?.xgboost?.faultCode && (ml.xgboost.meanConfidence ?? 0) >= 0.6 ? ml.xgboost.faultCode : null;
+  const fallbackCode = ctx.event.kind === 'sensor_fault' ? 'sensor_fault' : (ctx.ruleDiagnosis?.faultCode ?? TRIP_TO_FAULT[ctx.event.rule ?? ''] ?? mlCode ?? 'healthy');
+  const fallbackConf = ctx.ruleDiagnosis?.confidence ?? (TRIP_TO_FAULT[ctx.event.rule ?? ''] ? 0.75 : mlCode ? ml!.xgboost!.meanConfidence! : 0.4);
   let r: AgentResult;
   try {
     const c = await structured(
       'diagnostic',
       Out,
       `${SYSTEM_BASE} You are the diagnostic agent. Classify the fault behind this event using the fault types and their signatures. ` +
-        'Weigh the edge-rule diagnosis but do not simply copy it. If sensor health is not OK, lower your confidence accordingly.',
-      `Planner focus: ${focus(s, 'diagnostic') || 'none'}\n\nEvent:\n${facts(eventBrief(ctx))}\n\nSensor health: ${facts(health)}\n\nFeatures over the recorded windows:\n${facts(ctx.featureSummary)}\n\nFault types:\n${facts(ctx.faultTypes)}`,
+        'Weigh the edge-rule diagnosis and, when present, the trained ML models (XGBoost class votes, Isolation Forest anomalies, their test F1) but do not simply copy either; say where they agree or disagree. ' +
+        `Model classes map to fault codes: ${facts(CLASS_TO_FAULT)}. If sensor health is not OK, lower your confidence accordingly.`,
+      `Planner focus: ${focus(s, 'diagnostic') || 'none'}\n\nEvent:\n${facts(eventBrief(ctx))}\n\nSensor health: ${facts(health)}\n\nML models: ${facts(ml ?? 'not run')}\n\nFeatures over the recorded windows:\n${facts(ctx.featureSummary)}\n\nFault types:\n${facts(ctx.faultTypes)}`,
       signal,
     );
     r = { status: 'done', reasoning: c.data.reasoning, output: { ...c.data, reasoning: undefined }, model: c.model, tokensIn: c.tokensIn, tokensOut: c.tokensOut };
@@ -323,7 +380,7 @@ const diagnostic = agentNode<S>('diagnostic', async (s, signal) => {
     r = {
       status: 'fallback',
       fallback: why,
-      reasoning: `${why}; used the edge rules.\n1. Edge rule diagnosis: ${fallbackCode} at ${pct(fallbackConf)}.\n2. Observed symptoms: ${ctx.ruleRootCauses[0]?.explained.join(', ') || 'none recorded'}${ctx.event.rule ? `; reflex rule ${ctx.event.rule}` : ''}.`,
+      reasoning: `${why}; used the edge rules${mlCode ? ' and the XGBoost vote' : ''}.\n1. Rule/model diagnosis: ${fallbackCode} at ${pct(fallbackConf)}.\n2. Observed symptoms: ${ctx.ruleRootCauses[0]?.explained.join(', ') || 'none recorded'}${ctx.event.rule ? `; reflex rule ${ctx.event.rule}` : ''}.`,
       output: { fault_code: fallbackCode, confidence: fallbackConf, evidence: [], alternatives: [] },
     };
   }
@@ -732,6 +789,7 @@ export function buildInvestigation() {
     .addNode('dispatch', () => ({}))
     .addNode('sensor_health', sensorHealth)
     .addNode('trend', trend)
+    .addNode('ml_models', mlModels)
     .addNode('diagnostic', diagnostic)
     .addNode('root_cause', rootCause)
     .addNode('fleet_similarity', fleetSimilarity)

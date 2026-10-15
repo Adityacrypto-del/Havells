@@ -48,6 +48,14 @@ export const AGENTS: AgentSpec[] = [
     guardrail: 'Read-only.',
   },
   {
+    id: 'ml_models',
+    name: 'ML-model agent',
+    kind: 'deterministic',
+    workflows: ['fault_investigation'],
+    role: 'Reads what the trained Isolation Forest + XGBoost models (havells_monitor) said about the windows around the event: class votes, confidence, anomaly scores, TreeSHAP features, test F1.',
+    guardrail: 'Read-only; model output is evidence for the diagnostic agent, never a stop decision.',
+  },
+  {
     id: 'diagnostic',
     name: 'Diagnostic agent',
     kind: 'llm',

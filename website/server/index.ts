@@ -32,6 +32,7 @@ import { statSync } from 'node:fs';
 import type { DatabaseSync } from 'node:sqlite';
 import { AGENTS, WORKFLOWS } from './agents/registry.ts';
 import { knowledge, recentEvents } from './agents/context.ts';
+import { importMonitorEvent, monitorEvents, MonitorUnavailable, PY_API as MONITOR_URL } from './agents/monitor.ts';
 import { cancel as cancelRun, review as reviewRun, RunError, startFleetReview, startInvestigation } from './agents/runs.ts';
 import { activeRuns, investigatedEvents, listRuns as listAgentRuns, runStats, runWithSteps, subscribe as subscribeAgents } from './agents/store.ts';
 import { agentModel, agentOverride, listModels, publicSettings, setAgentModel, setApiKey, setAutoInvestigate, setTierModel } from './agents/settings.ts';
@@ -645,6 +646,15 @@ route('GET', '/api/agents/events', (req, res) => {
   send(res, 200, { events: recentEvents(40).map(e => ({ ...e, run: runs.get(e.event_id as number) ?? null })) });
 });
 
+route('GET', '/api/agents/monitor/events', async (req, res) => {
+  requireUser(req, 'service');
+  try {
+    send(res, 200, { url: MONITOR_URL, reachable: true, events: await monitorEvents(40) });
+  } catch (e) {
+    send(res, 200, { url: MONITOR_URL, reachable: false, events: [], error: (e as Error).message });
+  }
+});
+
 route('GET', '/api/agents/runs', (req, res) => {
   requireUser(req, 'service');
   send(res, 200, { runs: listAgentRuns(100) });
@@ -661,6 +671,18 @@ route('POST', '/api/agents/runs', async (req, res) => {
   const u = requireUser(req, 'service');
   const b = await readJson(req);
   const by = `service:${u.id} ${u.name}`;
+  if (b.workflow === 'fault_investigation' && b.source === 'monitor') {
+    const motorId = str(b.motorId, 'motorId', { max: 40 });
+    const pyId = Number(b.monitorEventId);
+    if (!/^[A-Z0-9_]+$/.test(motorId) || !Number.isInteger(pyId) || pyId < 1) throw bad('motorId and monitorEventId are required');
+    let eventId: number;
+    try {
+      eventId = await importMonitorEvent(motorId, pyId);
+    } catch (e) {
+      throw new HttpError(e instanceof MonitorUnavailable ? 503 : 404, (e as Error).message);
+    }
+    return send(res, 201, { id: asHttp(() => startInvestigation(eventId, 'manual', by)) });
+  }
   if (b.workflow === 'fault_investigation') {
     const eventId = Number(b.eventId);
     if (!Number.isInteger(eventId) || eventId < 1) throw bad('eventId is required');
