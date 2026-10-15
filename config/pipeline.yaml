@@ -1,0 +1,104 @@
+# Data pipeline + ML configuration (Modules 1-3). All thresholds are UNCALIBRATED starting
+# values chosen for the synthetic dataset; recalibrate on real hardware before trusting them.
+
+schema_version: "1.0.0"            # internal telemetry contract (havells_monitor/pipeline/contract.py)
+feature_version: "fx-2.0.0"        # bump whenever feature definitions change
+
+dataset:
+  root: datasets/synthetic_v2
+  window_cache: artifacts/features/windows_fx2_v2.parquet
+
+windowing:
+  window_s: 1.0                    # experiment default, not a claim of optimality
+  overlap: 0.5                     # 50% -> hop 0.5 s
+  min_completeness: 0.9            # fraction of expected samples required for a complete window
+  min_running_fraction_for_classifier: 0.5
+
+stream:
+  max_buffer_s: 6.0                # per-run raw buffer cap (bounded memory)
+  reorder_tolerance_s: 0.5         # late samples accepted if their window is not emitted yet
+  idle_timeout_s: 5.0              # no data for this long -> run marked disconnected
+  max_runs: 64                     # LRU cap on concurrently buffered runs
+
+quality:
+  # Overall state: invalid if any required channel FAILED or completeness < invalid_completeness;
+  # degraded if any channel DEGRADED or completeness < 1.
+  invalid_completeness: 0.6
+  spike_max_step:                  # largest plausible change between successive slow readings
+    rpm: 6000.0                    # rpm per 10 ms (jam collapse is < 4000 rpm / 10 ms in the sim)
+    dc_bus_voltage_v: 60.0
+    winding_temp_c: 5.0
+    controller_temp_c: 5.0
+  model_requirements:              # channels whose FAILED state blocks a model
+    isolation_forest: [vibration_x_g, vibration_y_g, vibration_z_g, phase_current_a, rpm, phase_current_rms_a, winding_temp_c]
+    xgboost: [vibration_x_g, vibration_y_g, vibration_z_g, phase_current_a, rpm, phase_current_rms_a, winding_temp_c]
+    tsfm: [vibration_x_g, vibration_y_g]
+  degraded_policy:                 # what a model does with DEGRADED (not FAILED) inputs
+    isolation_forest: run_flagged  # run, mark result degraded_input
+    xgboost: run_flagged
+    tsfm: skip_if_required_degraded
+
+classes:
+  # Motor-condition classes from the generator labels. Sensor faults stay in data-quality evaluation.
+  motor: [normal, overload, imbalance, overheating, jar_jam, bearing_degradation]
+
+isolation_forest:
+  n_estimators: 300
+  max_samples: 512
+  max_features: 1.0
+  random_state: 42
+  target_fpr: 0.02                 # threshold = (1 - target_fpr) quantile of VALIDATION healthy scores
+  per_mode_thresholds: true        # per operating_mode thresholds when >= min_mode_samples exist
+  condition_normalization: true    # features relative to healthy (jar mode, speed setting) baselines from TRAINING data
+  speed_settings_rpm: [15000, 18500, 22000]
+  min_condition_samples: 60
+  # Compact, physically motivated feature set. Chosen on VALIDATION data (ROC-AUC 0.90 vs 0.66-0.80 for the
+  # full set and/or no condition normalisation); the test split was not used for this choice.
+  features: [vib_overall_rms_g, vib_1x_g, vib_2x_g, vib_3x_g, vib_x_kurtosis, vib_y_kurtosis, vib_x_crest,
+             vib_hf_residual_g, vib_env_bpfo_g, iph_sideband_ratio, i_rms_mean_a, i_rms_max_a, rpm_deviation_frac,
+             rpm_drop_rate_rpm_s, winding_temp_c, winding_temp_slope_c_min, controller_temp_c, input_power_w,
+             vdc_min_v, vib_axis_corr_max]
+  min_mode_samples: 150
+
+xgboost:
+  random_state: 42
+  early_stopping_rounds: 40
+  base:
+    n_estimators: 600
+    learning_rate: 0.05
+    max_depth: 5
+    subsample: 0.8
+    colsample_bytree: 0.8
+    reg_alpha: 0.0
+    reg_lambda: 1.0
+    min_child_weight: 1.0
+  search:                          # small grid; selection by VALIDATION macro-F1 (test untouched)
+    - {max_depth: 4, learning_rate: 0.05, min_child_weight: 1.0}
+    - {max_depth: 6, learning_rate: 0.05, min_child_weight: 3.0}
+    - {max_depth: 3, learning_rate: 0.1, reg_lambda: 5.0}
+  class_weighting: balanced        # per-class inverse-frequency sample weights (multiclass-safe)
+
+uncertainty:
+  min_confidence: 0.60             # max calibrated class probability below this -> "uncertain"
+  min_margin: 0.15                 # top1 - top2 below this -> "uncertain"
+  ood_range_tolerance: 0.5         # a feature beyond the training [q0.1%, q99.9%] range by > 0.5 x range is "unseen"
+  ood_max_features: 3              # more than this many such features -> OOD
+  max_missing_features: 0.2        # fraction of NaN model features above which the vector is rejected
+
+inference:
+  routing: parallel                # parallel | anomaly_first
+  explain_top_k: 5
+  tsfm_enabled: true               # optional challenger; never blocks XGBoost
+
+tsfm:
+  repo: https://github.com/minseokChae1811/TSFM
+  checkpoint_dir: third_party/tsfm
+  variant: ms                      # ms (multi-scale, main model) | ss
+  axes: [vibration_x_g, vibration_y_g]   # one embedding per radial axis, concatenated (2 x 192)
+  stft:
+    nperseg: 446                   # 224 one-sided frequency bins
+    hop: 12
+    dynamic_range_db: 80.0
+  head: logistic_regression        # logistic_regression | mlp (chosen by validation macro-F1)
+  eval_hop_s: 1.0                  # non-overlapping windows for the comparison (CPU cost)
+  online_every_n_windows: 4        # online challenger runs on every Nth window per motor (CPU budget)

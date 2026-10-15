@@ -4,6 +4,10 @@
 
 > **Important note on numbers:** Havells publishes marketing specs (e.g. "800 W BLDC motor, lifetime motor warranty") but **not** rated phase current, RPM, winding class or vibration limits for its BLDC mixers. Every threshold below is a **starting value** derived from physics and general practice. Calibrate it on your own healthy motor before trusting it. Values marked 🔧 must be calibrated.
 
+> **Implementation guides:** the synthetic generator, continuous simulator, data pipeline and the Isolation Forest /
+> XGBoost / TSFM models are documented in [docs/MONITORING_ML_PIPELINE.md](docs/MONITORING_ML_PIPELINE.md)
+> (`havells_monitor/` package). The website is described in `website/README.md`. All data there is synthetic.
+
 ---
 
 ## 1. Reference: Havells BLDC mixer grinders

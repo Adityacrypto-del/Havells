@@ -1,0 +1,152 @@
+{
+ "windows": 3906,
+ "classified": 815,
+ "status_counts": {
+  "not_run": 3091,
+  "ok": 815
+ },
+ "uncertain_fraction": 0.20736196319018407,
+ "classifier_on_certain": {
+  "n": 646,
+  "accuracy": 0.9318885448916409,
+  "balanced_accuracy": 0.9527480102776211,
+  "macro_f1": 0.5846288092361391,
+  "per_class": {
+   "bearing_degradation": {
+    "precision": 1.0,
+    "recall": 0.9259259259259259,
+    "f1": 0.9615384615384616,
+    "support": 54
+   },
+   "jar_jam": {
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "support": 1
+   },
+   "normal": {
+    "precision": 0.9927927927927928,
+    "recall": 0.9323181049069373,
+    "f1": 0.9616055846422339,
+    "support": 591
+   },
+   "overheating": {
+    "precision": 0.0,
+    "recall": 0.0,
+    "f1": 0.0,
+    "support": 0
+   },
+   "overload": {
+    "precision": 0.0,
+    "recall": 0.0,
+    "f1": 0.0,
+    "support": 0
+   }
+  },
+  "confusion_matrix": {
+   "labels": [
+    "bearing_degradation",
+    "jar_jam",
+    "normal",
+    "overheating",
+    "overload"
+   ],
+   "matrix": [
+    [
+     50,
+     0,
+     4,
+     0,
+     0
+    ],
+    [
+     0,
+     1,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     551,
+     31,
+     9
+    ],
+    [
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   ]
+  }
+ },
+ "anomaly": {
+  "tp": 50,
+  "fp": 22,
+  "fn": 16,
+  "tn": 727,
+  "false_positive_rate_healthy": 0.029372496662216287,
+  "recall_abnormal": 0.7575757575757576,
+  "precision": 0.6944444444444444,
+  "f1": 0.7246376811594203,
+  "roc_auc": 0.8491726342193632,
+  "pr_auc": 0.38582329247825214
+ },
+ "by_scenario": {
+  "bearing_degradation": {
+   "normal": 11,
+   "uncertain": 11,
+   "bearing_degradation": 50
+  },
+  "healthy": {
+   "normal": 289,
+   "uncertain": 65,
+   "overheating": 2
+  },
+  "idle": {
+   "jar_jam": 1,
+   "uncertain": 1
+  },
+  "jar_jam": {
+   "normal": 16,
+   "overload": 2,
+   "uncertain": 5
+  },
+  "variable_load": {
+   "normal": 239,
+   "uncertain": 87,
+   "overload": 7,
+   "overheating": 29
+  }
+ },
+ "run": {
+  "simulated_minutes_per_motor": 15.0,
+  "motors": [
+   "MOTOR_001",
+   "MOTOR_002"
+  ],
+  "wall_seconds": 1192.1,
+  "pipeline_stats": {
+   "batches": 3620,
+   "rejected": 0,
+   "windows": 3908,
+   "predictions": 3908,
+   "inference_errors": 0
+  },
+  "ingestion": {
+   "accepted": 3605,
+   "duplicates": 0,
+   "rejected": 0
+  }
+ }
+}

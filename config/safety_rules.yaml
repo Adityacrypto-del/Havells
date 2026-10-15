@@ -1,0 +1,63 @@
+# Deterministic reflex rules (README section 5.2, "Loop 1") for the SOFTWARE SIMULATION.
+#
+# These run inside the simulator and emit SIMULATED trip events only. They are not
+# hardware protection and must never be used as such. All limits are starting
+# values to be calibrated on a real healthy motor.
+
+rated_phase_current_rms_a: 2.1    # assumption: rated torque / kt, 120-degree conduction RMS
+nominal_dc_bus_voltage_v: 318.0   # assumption: sqrt(2) * 230 V minus rectifier drop
+
+rules:
+  sustained_overload:
+    enabled: true
+    current_ratio: 1.5            # phase-current RMS > 1.5x rated ...
+    hold_s: 8.0                   # ... for longer than this
+    clear_ratio: 1.35             # hysteresis for the debounce timer
+    action: trip
+  stall_jam:
+    enabled: true
+    rpm_ratio_below: 0.30         # RPM < 30% of commanded ...
+    current_ratio_above: 1.5      # ... AND phase-current RMS high (DC-bus current is LOW at stall) ...
+    hold_s: 0.15                  # ... for 150 ms
+    min_target_rpm: 5000          # only while a running speed is commanded
+    action: trip
+  rpm_collapse:
+    enabled: true
+    drop_fraction: 0.40           # RPM drops by > 40% ...
+    window_s: 0.10                # ... within 100 ms, with an unchanged command
+    min_rpm: 5000
+    action: trip
+  winding_overtemp:
+    enabled: true
+    warn_c: 90.0
+    trip_c: 110.0
+    hold_s: 0.5
+    hysteresis_c: 5.0
+  controller_overtemp:
+    enabled: true
+    warn_c: 85.0
+    trip_c: 100.0
+    hold_s: 0.5
+    hysteresis_c: 5.0
+  dc_bus_voltage:
+    enabled: true
+    tolerance_fraction: 0.15      # outside +/-15% of nominal ...
+    hold_s: 0.05                  # ... for 50 ms
+    action: trip
+  duty_cycle:
+    enabled: true
+    warn_s: 1500                  # 25 min continuous run
+    trip_s: 1800                  # 30 min rated short-time duty (assumption)
+  vibration_severe:
+    enabled: true
+    baseline_rms_g: 0.30          # healthy overall RMS at rated speed (calibrate)
+    ratio: 4.0                    # overall RMS > 4x baseline ...
+    hold_s: 1.0                   # ... for 1 s
+    action: trip
+  sensor_critical_failure:
+    enabled: true
+    # Safety-critical sensors: if a reading is missing or out of range for this
+    # long, go to the safe state (README 4.3).
+    critical_signals: [phase_current_rms_a, winding_temp_c]
+    hold_s: 0.3
+    action: trip
