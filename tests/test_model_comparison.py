@@ -1,3 +1,4 @@
+import importlib.util
 import unittest
 
 import numpy as np
@@ -30,6 +31,10 @@ class ModelComparisonTests(unittest.TestCase):
         self.assertEqual({samples[index].label for index in train_indices}, {"healthy", "bearing"})
         self.assertEqual({samples[index].label for index in test_indices}, {"healthy", "bearing"})
 
+    @unittest.skipUnless(
+        importlib.util.find_spec("torch") and importlib.util.find_spec("lightgbm"),
+        "needs torch + lightgbm (pip install -e .[test,tsfm]; macOS also brew install libomp)",
+    )
     def test_three_models_share_the_same_test_windows(self):
         samples = []
         train_indices = []
