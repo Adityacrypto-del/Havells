@@ -204,3 +204,46 @@ function emitStep(runId: number, agent: string) {
   const s = db.prepare('SELECT * FROM agent_steps WHERE run_id = ? AND agent = ?').get(runId, agent) as Row | undefined;
   if (s) publish({ type: 'step', runId, step: stepOut(s) });
 }
+
+// ---- per-agent statistics (Orchestration page) ----
+
+export function agentStats() {
+  const rows = db
+    .prepare(
+      `SELECT agent, COUNT(*) AS steps,
+              SUM(status = 'done') AS done, SUM(status = 'fallback') AS fallback, SUM(status = 'error') AS errors,
+              SUM(status IN ('running', 'awaiting')) AS active,
+              AVG(CASE WHEN finished_at IS NOT NULL AND agent != 'hitl' THEN finished_at - started_at END) AS avg_s,
+              COALESCE(SUM(tokens_in), 0) AS tokens_in, COALESCE(SUM(tokens_out), 0) AS tokens_out,
+              MAX(started_at) AS last_at
+       FROM agent_steps GROUP BY agent`,
+    )
+    .all() as Row[];
+  return Object.fromEntries(
+    rows.map(r => [
+      r.agent as string,
+      {
+        steps: Number(r.steps),
+        done: Number(r.done ?? 0),
+        fallback: Number(r.fallback ?? 0),
+        errors: Number(r.errors ?? 0),
+        active: Number(r.active ?? 0),
+        avgSeconds: r.avg_s === null ? null : Number(Number(r.avg_s).toFixed(2)),
+        tokensIn: Number(r.tokens_in),
+        tokensOut: Number(r.tokens_out),
+        lastAt: (r.last_at as number) ?? null,
+      },
+    ]),
+  );
+}
+
+export function recentSteps(agent: string, limit = 10) {
+  return (
+    db
+      .prepare(
+        `SELECT s.*, r.title, r.workflow FROM agent_steps s JOIN agent_runs r ON r.id = s.run_id
+         WHERE s.agent = ? ORDER BY s.started_at DESC LIMIT ?`,
+      )
+      .all(agent, limit) as Row[]
+  ).map(s => ({ runId: s.run_id as number, runTitle: s.title as string, workflow: s.workflow as string, ...stepOut(s) }));
+}

@@ -34,8 +34,9 @@ import { AGENTS, WORKFLOWS } from './agents/registry.ts';
 import { knowledge, recentEvents } from './agents/context.ts';
 import { importMonitorEvent, monitorEvents, MonitorUnavailable, PY_API as MONITOR_URL } from './agents/monitor.ts';
 import { cancel as cancelRun, review as reviewRun, RunError, startFleetReview, startInvestigation } from './agents/runs.ts';
-import { activeRuns, investigatedEvents, listRuns as listAgentRuns, runStats, runWithSteps, subscribe as subscribeAgents } from './agents/store.ts';
-import { agentModel, agentOverride, listModels, publicSettings, setAgentModel, setApiKey, setAutoInvestigate, setTierModel } from './agents/settings.ts';
+import { activeRuns, agentStats, investigatedEvents, listRuns as listAgentRuns, recentSteps, runStats, runWithSteps, subscribe as subscribeAgents } from './agents/store.ts';
+import { ALWAYS, CONDITIONAL, HARD_DEPS, PLANNABLE } from './agents/investigation.ts';
+import { agentEnabled, agentModel, agentOverride, AUTO_TRIGGERS, listModels, OPTIONAL_AGENTS, publicSettings, setAgentEnabled, setAgentModel, setApiKey, setAutoCooldownS, setAutoInvestigate, setAutoTriggers, setTierModel, type AutoTrigger } from './agents/settings.ts';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const DIST = fileURLToPath(new URL('../dist/', import.meta.url));
@@ -640,6 +641,35 @@ route('GET', '/api/agents/overview', (req, res) => {
   });
 });
 
+// orchestration blueprint + per-agent state, for the Orchestration page
+route('GET', '/api/agents/orchestration', (req, res) => {
+  requireUser(req, 'service');
+  const stats = agentStats();
+  const plannable = new Set<string>(PLANNABLE);
+  send(res, 200, {
+    agents: AGENTS.map(a => ({
+      ...a,
+      model: a.kind === 'llm' ? agentModel(a.id, a.tier ?? 'fast') : null,
+      override: a.kind === 'llm' ? agentOverride(a.id) : null,
+      enabled: agentEnabled(a.id),
+      optional: (OPTIONAL_AGENTS as readonly string[]).includes(a.id),
+      requirement: ALWAYS.includes(a.id as never) || a.id === 'planner' || a.workflows.includes('fleet_review') ? 'always' : (CONDITIONAL[a.id] ?? 'chosen by the planner'),
+      dependsOn: plannable.has(a.id) ? HARD_DEPS[a.id as keyof typeof HARD_DEPS] : a.id === 'fleet_analyst' ? ['fleet_stats'] : [],
+      stats: stats[a.id] ?? null,
+    })),
+    workflows: WORKFLOWS,
+    settings: publicSettings(),
+    triggers: AUTO_TRIGGERS,
+    runs: { ...runStats(), active: activeRuns() },
+  });
+});
+
+route('GET', '/api/agents/agents/([a-z_]+)/steps', (req, res, [agentId]) => {
+  requireUser(req, 'service');
+  if (!AGENTS.some(a => a.id === agentId)) throw new HttpError(404, 'Unknown agent');
+  send(res, 200, { steps: recentSteps(agentId, 12) });
+});
+
 route('GET', '/api/agents/events', (req, res) => {
   requireUser(req, 'service');
   const runs = investigatedEvents();
@@ -747,6 +777,22 @@ route('PUT', '/api/agents/settings', async (req, res) => {
     setAgentModel(agentId, m ? modelName(m, `${agentId} model`) : null);
   }
   if (typeof b.autoInvestigate === 'boolean') setAutoInvestigate(b.autoInvestigate);
+  const enable = (b.agentEnabled ?? {}) as Record<string, unknown>;
+  for (const [agentId, on] of Object.entries(enable)) {
+    if (!(OPTIONAL_AGENTS as readonly string[]).includes(agentId)) throw bad(`${agentId} is mandatory and cannot be switched off`);
+    if (typeof on !== 'boolean') throw bad('agentEnabled values must be true or false');
+    setAgentEnabled(agentId, on);
+  }
+  if (b.autoTriggers !== undefined) {
+    if (!Array.isArray(b.autoTriggers) || b.autoTriggers.some(t => !(AUTO_TRIGGERS as readonly string[]).includes(t as string)))
+      throw bad(`autoTriggers must be a list of ${AUTO_TRIGGERS.join(', ')}`);
+    setAutoTriggers(b.autoTriggers as AutoTrigger[]);
+  }
+  if (b.autoCooldownS !== undefined) {
+    const s = Number(b.autoCooldownS);
+    if (!Number.isInteger(s) || s < 10 || s > 3600) throw bad('autoCooldownS must be 10-3600 seconds');
+    setAutoCooldownS(s);
+  }
   send(res, 200, { settings: publicSettings() });
 });
 

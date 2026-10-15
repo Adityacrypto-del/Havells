@@ -18,6 +18,7 @@ import { describe as describeCause } from '../policy.ts';
 import { audit, liveDb, notify } from '../liveDb.ts';
 import { deviceHistory, loadEvent, similarEvents, type EventContext } from './context.ts';
 import { CLASS_TO_FAULT, mlEvidence, modelMetrics, MonitorUnavailable } from './monitor.ts';
+import { agentEnabled } from './settings.ts';
 import { fallbackReason, structured } from './llm.ts';
 import { agentNode, clamp01, mergeResults, pct } from './node.ts';
 import type { AgentResult } from './store.ts';
@@ -30,7 +31,7 @@ export const PLANNABLE = ['sensor_health', 'trend', 'ml_models', 'diagnostic', '
 type Plannable = (typeof PLANNABLE)[number];
 
 /** Edges that always hold when both agents are in the plan (safety ordering, data needs). */
-const HARD_DEPS: Record<Plannable, Plannable[]> = {
+export const HARD_DEPS: Record<Plannable, Plannable[]> = {
   sensor_health: [],
   trend: [],
   ml_models: [],
@@ -43,7 +44,13 @@ const HARD_DEPS: Record<Plannable, Plannable[]> = {
   hitl: ['ticket'],
   learning: ['hitl'],
 };
-const ALWAYS: Plannable[] = ['sensor_health', 'safety_gate', 'recommendation', 'ticket', 'hitl', 'learning'];
+export const ALWAYS: Plannable[] = ['sensor_health', 'safety_gate', 'recommendation', 'ticket', 'hitl', 'learning'];
+/** Mandatory unless the event is a pure sensor fault (diagnostic, root_cause) or not from the monitoring backend (ml_models). */
+export const CONDITIONAL: Record<string, string> = {
+  diagnostic: 'always, except pure sensor-fault events',
+  root_cause: 'always, except pure sensor-fault events',
+  ml_models: 'always for monitoring-backend events; optional for live-fleet events',
+};
 
 export interface PlanTask {
   agent: Plannable;
@@ -87,6 +94,13 @@ export function enforcePlan(proposed: { agent: string; depends_on: string[]; why
     byAgent.delete('fleet_similarity');
     adjustments.push('Dropped fleet_similarity: no diagnosis or rule to match on');
   }
+
+  // operator switched an optional agent off (Orchestration page); required agents always stay
+  for (const a of [...byAgent.keys()])
+    if (!required.includes(a) && !agentEnabled(a)) {
+      byAgent.delete(a);
+      adjustments.push(`Skipped ${a}: switched off on the Orchestration page`);
+    }
 
   const inPlan = (a: Plannable) => byAgent.has(a);
   for (const t of byAgent.values()) {
@@ -212,7 +226,7 @@ const planner = agentNode<S>('planner', async (s, signal) => {
       `${SYSTEM_BASE} You are the orchestrator. First reason about the event, then build a dependency graph of agents (a DAG) that investigates it. ` +
         'sensor_health, safety_gate, recommendation, ticket, hitl and learning always run; diagnostic and root_cause always run unless the event is a pure sensor fault; ml_models always runs for monitoring-backend motors. ' +
         'You decide whether trend and fleet_similarity are worth running, the dependency edges, and a specific focus for each agent.',
-      `Agents available:\n${roster}\n\nEvent:\n${facts(eventBrief(ctx))}\n\nFeature summary over the recorded windows (first/last/min/max/mean):\n${facts(ctx.featureSummary)}`,
+      `Agents available:\n${roster}${PLANNABLE.filter(a => !agentEnabled(a)).length ? `\nSwitched off by the operator (do not plan unless mandatory): ${PLANNABLE.filter(a => !agentEnabled(a)).join(', ')}` : ''}\n\nEvent:\n${facts(eventBrief(ctx))}\n\nFeature summary over the recorded windows (first/last/min/max/mean):\n${facts(ctx.featureSummary)}`,
       signal,
     );
     ({ reasoning, hypotheses, tasks: proposed } = r.data);

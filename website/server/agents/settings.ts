@@ -51,6 +51,21 @@ export const agentModel = (agent: string, tier: ModelTier) => get(`model:${agent
 export const agentOverride = (agent: string) => get(`model:${agent}`);
 export const setAgentModel = (agent: string, model: string | null) => put(`model:${agent}`, model);
 
+/** Optional agents an operator can switch off (mandatory ones and the safety ordering cannot be). */
+export const OPTIONAL_AGENTS = ['trend', 'fleet_similarity', 'ml_models'] as const;
+export const agentEnabled = (agent: string) => get(`disabled:${agent}`) !== '1';
+export const setAgentEnabled = (agent: string, on: boolean) => put(`disabled:${agent}`, on ? null : '1');
+
+export const AUTO_TRIGGERS = ['reflex_stop', 'critical', 'sensor_fault'] as const;
+export type AutoTrigger = (typeof AUTO_TRIGGERS)[number];
+export const autoTriggers = (): AutoTrigger[] => {
+  const v = get('auto_triggers');
+  return v === null ? ['reflex_stop', 'critical'] : (v.split(',').filter(t => (AUTO_TRIGGERS as readonly string[]).includes(t)) as AutoTrigger[]);
+};
+export const setAutoTriggers = (ts: AutoTrigger[]) => put('auto_triggers', ts.join(','));
+export const autoCooldownS = () => Number(get('auto_cooldown_s') ?? 120);
+export const setAutoCooldownS = (s: number) => put('auto_cooldown_s', String(s));
+
 export const autoInvestigate = () => get('auto_investigate') === '1';
 export const setAutoInvestigate = (on: boolean) => put('auto_investigate', on ? '1' : '0');
 
@@ -61,6 +76,8 @@ export function publicSettings() {
     models: { fast: tierModel('fast'), reasoning: tierModel('reasoning') },
     defaults: DEFAULT_MODELS,
     autoInvestigate: autoInvestigate(),
+    autoTriggers: autoTriggers(),
+    autoCooldownS: autoCooldownS(),
   };
 }
 

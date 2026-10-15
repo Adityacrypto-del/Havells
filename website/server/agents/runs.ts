@@ -7,7 +7,7 @@ import { onFaultEvent, type RaisedEvent } from '../liveFleet.ts';
 import { eventExists, loadEvent } from './context.ts';
 import { buildFleetReview, FLEET_PLAN } from './fleetReview.ts';
 import { buildInvestigation, summarize, type Review } from './investigation.ts';
-import { autoInvestigate } from './settings.ts';
+import { autoCooldownS, autoInvestigate, autoTriggers } from './settings.ts';
 import { activeRuns, createRun, getRun, updateRun, type AgentResult } from './store.ts';
 
 const checkpointer = new MemorySaver();
@@ -99,14 +99,18 @@ async function execute(id: number, graph: () => Graph, input: unknown, workflow:
 }
 
 // ---- automatic investigations on new live faults ----
-const AUTO_COOLDOWN_S = 120; // 🔧 per motor, so one fault burst starts one run
-const lastAuto = new Map<string, number>();
+const lastAuto = new Map<string, number>(); // per motor, so one fault burst starts one run
 
 function maybeAuto(e: RaisedEvent) {
   if (!autoInvestigate()) return;
-  if (!(e.kind === 'reflex_stop' || e.severity === 'critical' || e.severity === 'emergency')) return;
+  const on = autoTriggers();
+  const hit =
+    (on.includes('reflex_stop') && e.kind === 'reflex_stop') ||
+    (on.includes('critical') && (e.severity === 'critical' || e.severity === 'emergency')) ||
+    (on.includes('sensor_fault') && e.kind === 'sensor_fault');
+  if (!hit) return;
   const t = Date.now() / 1000;
-  if (t - (lastAuto.get(e.device) ?? 0) < AUTO_COOLDOWN_S) return;
+  if (t - (lastAuto.get(e.device) ?? 0) < autoCooldownS()) return;
   lastAuto.set(e.device, t);
   try {
     startInvestigation(e.eventId, 'auto', 'auto-investigate');
